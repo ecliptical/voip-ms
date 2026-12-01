@@ -11,10 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking**: `GetQueuesResponseQueue::agent_announcement` and
   `voice_announcement` are `Option<Reported<u64>>` (were `Option<u64>`). A
-  number or a string of digits is `Reported::Parsed`; an empty value, `-1` or
-  `none` in any letter case is `None`; any other text is
+  number or a string of digits is `Reported::Parsed`; `Parsed(0)` also means
+  no recording, the value `SetQueueParams` sends to clear the slot. An empty
+  value, `-1` or `none` in any letter case is `None`; any other text is
   `Reported::Unreadable` with the text verbatim.
-  `.as_ref().and_then(Reported::get)` gives the previous `Option<u64>`. `SetQueueParams` is unchanged.
+  `.as_ref().and_then(Reported::get)` gives the previous `Option<u64>`.
+  `SetQueueParams` is unchanged, and `join_announcement` stays a `String`.
 
 ### Fixed
 

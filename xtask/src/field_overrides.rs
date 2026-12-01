@@ -438,8 +438,10 @@ pub(crate) fn recording_slot_response_override() -> FieldOverride {
              \n\
              [`Reported::Parsed`](crate::Reported::Parsed) carries a recording\n\
              number from `getRecordings`, sent as a number or a string of\n\
-             digits. `None` means no recording: the field was absent, empty,\n\
-             `-1` or `none` in any letter case.\n\
+             digits. `Parsed(0)` also means no recording: `0` is the value\n\
+             `SetQueueParams` sends to clear the slot. `None` means no\n\
+             recording too: the field was absent, empty, `-1` or `none` in\n\
+             any letter case.\n\
              [`Reported::Unreadable`](crate::Reported::Unreadable) carries any\n\
              other text verbatim."
                 .into(),

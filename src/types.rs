@@ -732,8 +732,9 @@ impl<'de> Deserialize<'de> for TimezoneName {
 /// What VoIP.ms reported for a field: the parsed value, or the text it sent
 /// when that text does not parse.
 ///
-/// Response dates wear this, and so do the recording slots of a `getQueues`
-/// row, which can hold text where a recording number is documented. A
+/// Response dates wear this, and so do a `getQueues` row's
+/// `agent_announcement` and `voice_announcement`, which can hold text where a
+/// recording number is documented. A
 /// `*Response` is one value built from one envelope, so a deserializer that
 /// fails on a single field fails the whole read -- one unreadable value costs
 /// every record beside it, and the caller gets an error instead of the rows

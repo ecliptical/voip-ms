@@ -16976,8 +16976,10 @@ pub struct GetQueuesResponseQueue {
     ///
     /// [`Reported::Parsed`](crate::Reported::Parsed) carries a recording
     /// number from `getRecordings`, sent as a number or a string of
-    /// digits. `None` means no recording: the field was absent, empty,
-    /// `-1` or `none` in any letter case.
+    /// digits. `Parsed(0)` also means no recording: `0` is the value
+    /// `SetQueueParams` sends to clear the slot. `None` means no
+    /// recording too: the field was absent, empty, `-1` or `none` in
+    /// any letter case.
     /// [`Reported::Unreadable`](crate::Reported::Unreadable) carries any
     /// other text verbatim.
     #[serde(
@@ -17050,8 +17052,10 @@ pub struct GetQueuesResponseQueue {
     ///
     /// [`Reported::Parsed`](crate::Reported::Parsed) carries a recording
     /// number from `getRecordings`, sent as a number or a string of
-    /// digits. `None` means no recording: the field was absent, empty,
-    /// `-1` or `none` in any letter case.
+    /// digits. `Parsed(0)` also means no recording: `0` is the value
+    /// `SetQueueParams` sends to clear the slot. `None` means no
+    /// recording too: the field was absent, empty, `-1` or `none` in
+    /// any letter case.
     /// [`Reported::Unreadable`](crate::Reported::Unreadable) carries any
     /// other text verbatim.
     #[serde(

@@ -564,10 +564,10 @@ where
 }
 
 /// Deserialize a recording slot that may hold text instead of a recording
-/// number. A number or a string of digits is [`Reported::Parsed`]; blank, `-1`
-/// and `none` in any letter case mean no recording and read as `None`; any
-/// other text is kept in [`Reported::Unreadable`] rather than failing the
-/// response.
+/// number. A number or a string of digits is [`Reported::Parsed`], `0`
+/// included, though it too means no recording; blank, `-1` and `none` in any
+/// letter case mean no recording and read as `None`; any other text is kept in
+/// [`Reported::Unreadable`] rather than failing the response.
 pub(crate) fn deserialize_opt_reported_recording<'de, D>(
     deserializer: D,
 ) -> Result<Option<Reported<u64>>, D::Error>
