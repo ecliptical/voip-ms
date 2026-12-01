@@ -2157,9 +2157,9 @@ pub(crate) fn repo_root() -> PathBuf {
 ///
 /// Several tables feed this map -- the JSON `field_type_override`, the
 /// `*_PATHS` tables in `field_overrides.rs` and the `OFFSET_OPS` zoned
-/// timestamps -- and `BTreeMap::insert` is last-writer-wins, so a path reached by two of them
-/// would take whichever ran last and drop the other on a run that reported
-/// success. `getTransactionHistory` is the live example: it takes a date
+/// timestamps -- and `BTreeMap::insert` is last-writer-wins, so a path reached
+/// by two of them would take whichever ran last and drop the other on a run
+/// that reported success. `getTransactionHistory` is the live example: it takes a date
 /// window, so a `timezone` parameter appearing on it would put it in
 /// `OFFSET_OPS`, whose loop runs after the range assignment and would replace
 /// it with a zoned timestamp.
