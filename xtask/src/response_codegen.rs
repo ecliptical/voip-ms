@@ -412,6 +412,13 @@ impl<'a> Emitter<'a> {
             } else {
                 format!("Option<{rust_ty}>")
             };
+            if let Some(doc) = override_.and_then(|o| o.response_doc.as_deref()) {
+                for line in doc.lines() {
+                    body.push_str(format!("    /// {line}").trim_end());
+                    body.push('\n');
+                }
+            }
+
             let attrs = render_field_attrs(deser);
             if rust_ident.trim_start_matches("r#") == *fname {
                 body.push_str(&attrs);

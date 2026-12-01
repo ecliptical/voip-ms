@@ -732,12 +732,14 @@ impl<'de> Deserialize<'de> for TimezoneName {
 /// What VoIP.ms reported for a field: the parsed value, or the text it sent
 /// when that text does not parse.
 ///
-/// Response dates wear this. A `*Response` is one value built from one
-/// envelope, so a deserializer that fails on a single field fails the whole
-/// read -- one unreadable date costs every record beside it, and the caller
-/// gets an error instead of the rows that were fine. That is the shape of the
-/// break this crate has now paid for twice, in legacy zone names and in a
-/// transaction-history window.
+/// Response dates wear this, and so do the recording slots of a `getQueues`
+/// row, which can hold text where a recording number is documented. A
+/// `*Response` is one value built from one envelope, so a deserializer that
+/// fails on a single field fails the whole read -- one unreadable value costs
+/// every record beside it, and the caller gets an error instead of the rows
+/// that were fine. That is the shape of the break this crate has paid for in
+/// legacy zone names, in a transaction-history window and in a queue's
+/// announcement.
 ///
 /// [`Reported::Unreadable`] keeps the value instead of discarding it, which
 /// answering `None` would do. The difference matters twice over: the caller can
@@ -746,8 +748,8 @@ impl<'de> Deserialize<'de> for TimezoneName {
 /// something this crate does not model.
 ///
 /// Absence is the surrounding [`Option`], not a variant here: a field VoIP.ms
-/// omits is `None`, and so is one carrying a blank or a `0000-00-00`
-/// placeholder.
+/// omits is `None`, and so is one carrying a blank or the field's own
+/// placeholder (`0000-00-00` for a date, `none` or `-1` for a recording).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reported<T> {
     /// The value, as this crate reads it.
@@ -783,8 +785,7 @@ impl<T> Reported<T> {
 }
 
 impl<T: Copy> Reported<T> {
-    /// The value, copied out of the wrapper. The shorthand for the [`chrono`]
-    /// types these fields hold, which are all [`Copy`].
+    /// The value, copied out of the wrapper.
     pub fn get(&self) -> Option<T> {
         self.value().copied()
     }

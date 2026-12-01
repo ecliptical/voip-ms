@@ -43,6 +43,9 @@ pub struct FieldOverride {
     /// value this crate does not understand; a response can, which is why the
     /// date fields read as `voip_ms::Reported<T>` and write as the bare `T`.
     pub response_rust_type: Option<String>,
+    /// Rustdoc for the response field, one `///` line per line. A response
+    /// field has no mined description, so this is the only doc it can carry.
+    pub response_doc: Option<String>,
 }
 
 impl FieldOverride {
@@ -411,6 +414,40 @@ pub(crate) fn transaction_date_override() -> FieldOverride {
     }
 }
 
+/// Recording slots whose read side can hold text, typed
+/// `voip_ms::Reported<u64>`. A production `getQueues` call failed on a queue
+/// whose `agent_announcement` was a string that is not a number; voip.ms
+/// documents both queue slots as "Recording Code (Values from getRecordings or
+/// 'none')", so the word `none` is the likely value, but the text was not
+/// logged. A ring group's slot reads back `none` as `0`, so a queue evidently
+/// does not normalize the same way. Only the read side moves: the `setQueue`
+/// params stay `u64` (see [`U64_FIELDS`]). Keyed `"StructName.field"`.
+pub(crate) const RECORDING_SLOT_RESPONSE_PATHS: &[&str] = &[
+    "GetQueuesResponseQueue.agent_announcement",
+    "GetQueuesResponseQueue.voice_announcement",
+];
+
+/// The [`FieldOverride`] typing a recording slot as `voip_ms::Reported<u64>`:
+/// a recording number, `None` for no recording, or the text verbatim.
+pub(crate) fn recording_slot_response_override() -> FieldOverride {
+    FieldOverride {
+        rust_type: "crate::Reported<u64>".into(),
+        response_deserializer: Some("crate::responses::deserialize_opt_reported_recording".into()),
+        response_doc: Some(
+            "The recording this slot plays.\n\
+             \n\
+             [`Reported::Parsed`](crate::Reported::Parsed) carries a recording\n\
+             number from `getRecordings`, sent as a number or a string of\n\
+             digits. `None` means no recording: the field was absent, empty,\n\
+             `-1` or `none` in any letter case.\n\
+             [`Reported::Unreadable`](crate::Reported::Unreadable) carries any\n\
+             other text verbatim."
+                .into(),
+        ),
+        ..Default::default()
+    }
+}
+
 /// Caller-ID / forward phone-number override fields. They are phone-number
 /// identifiers -- not integers -- so a formatted or non-NANP value must
 /// survive, but voip.ms signals "not set" with a `-1` sentinel (or empty),
@@ -509,7 +546,9 @@ const DATE_FIELDS: &[&str] = &["date_from", "date_to", "reseller_nextbilling"];
 /// some document "a recording code *or* the word `none`". Confirmed live on a
 /// ring group: `none` and `0` are interchangeable on the way in, and the read
 /// side reports `0` either way, so `u64` loses nothing and `Some(0)` clears
-/// the slot.
+/// the slot. A queue's read side does not normalize that way, so its two slots
+/// read as `Reported<u64>` ([`RECORDING_SLOT_RESPONSE_PATHS`]); its write side
+/// stays `u64`.
 ///
 /// `mailbox` is here rather than in [`IDENTIFIER_STRING_FIELDS`] although
 /// `createVoicemail` documents its `digits` as "Example: 01". Confirmed live:

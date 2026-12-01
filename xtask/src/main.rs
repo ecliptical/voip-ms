@@ -2155,10 +2155,9 @@ pub(crate) fn repo_root() -> PathBuf {
 
 /// Record a per-struct type assignment, refusing a second one that disagrees.
 ///
-/// Five tables feed this map -- the JSON `field_type_override`,
-/// `NAMED_ZONE_TZ_PARAM_PATHS`, `NAMED_ZONE_TZ_RESPONSE_PATHS`,
-/// `TRANSACTION_DATE_RESPONSE_PATHS` and the `OFFSET_OPS` zoned timestamps --
-/// and `BTreeMap::insert` is last-writer-wins, so a path reached by two of them
+/// Several tables feed this map -- the JSON `field_type_override`, the
+/// `*_PATHS` tables in `field_overrides.rs` and the `OFFSET_OPS` zoned
+/// timestamps -- and `BTreeMap::insert` is last-writer-wins, so a path reached by two of them
 /// would take whichever ran last and drop the other on a run that reported
 /// success. `getTransactionHistory` is the live example: it takes a date
 /// window, so a `timezone` parameter appearing on it would put it in
@@ -2633,6 +2632,14 @@ fn cmd_gen() -> Result<(), String> {
             &mut field_type_override,
             (*path).to_string(),
             field_overrides::transaction_date_override(),
+        )?;
+    }
+
+    for path in field_overrides::RECORDING_SLOT_RESPONSE_PATHS {
+        assign_field_type(
+            &mut field_type_override,
+            (*path).to_string(),
+            field_overrides::recording_slot_response_override(),
         )?;
     }
 

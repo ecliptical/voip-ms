@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: `GetQueuesResponseQueue::agent_announcement` and
+  `voice_announcement` are `Option<Reported<u64>>` (were `Option<u64>`). A
+  number or a string of digits is `Reported::Parsed`; an empty value, `-1` or
+  `none` in any letter case is `None`; any other text is
+  `Reported::Unreadable` with the text verbatim.
+  `.as_ref().and_then(Reported::get)` gives the previous `Option<u64>`. `SetQueueParams` is unchanged.
+
+### Fixed
+
+- `get_queues` no longer fails for an account where a queue's
+  `agent_announcement` or `voice_announcement` holds text instead of a
+  recording number, such as `none`. Every release from 0.20.1 through 0.24.0
+  failed the whole response on such a queue.
+
 ## [0.24.0] - 2026-11-27
 
 ### Changed
