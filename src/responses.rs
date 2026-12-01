@@ -563,6 +563,31 @@ where
     })
 }
 
+/// Deserialize a recording slot that may hold text instead of a recording
+/// number. A number or a string of digits is [`Reported::Parsed`], `0`
+/// included, though it too means no recording; blank, `-1` and `none` in any
+/// letter case mean no recording and read as `None`; any other text is kept in
+/// [`Reported::Unreadable`] rather than failing the response.
+pub(crate) fn deserialize_opt_reported_recording<'de, D>(
+    deserializer: D,
+) -> Result<Option<Reported<u64>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(text) = opt_wire_text(deserializer)? else {
+        return Ok(None);
+    };
+
+    if text == "-1" || text.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+
+    Ok(Some(match text.parse::<u64>() {
+        Ok(recording) => Reported::Parsed(recording),
+        Err(_) => Reported::Unreadable(text),
+    }))
+}
+
 /// The trimmed wire text of an optional scalar field, or `None` when the field
 /// is absent or blank.
 ///
@@ -1174,6 +1199,33 @@ mod tests {
             call(json!(0)).unwrap(),
             Some(Reported::Unreadable("0".to_string()))
         );
+    }
+
+    #[test]
+    fn opt_reported_recording_reads_numbers_folds_no_recording_and_keeps_text() {
+        let call = deserialize_opt_reported_recording::<serde_json::Value>;
+        for absent in [
+            json!(null),
+            json!(""),
+            json!(" "),
+            json!("-1"),
+            json!(-1),
+            json!("none"),
+            json!("NONE"),
+            json!("None"),
+        ] {
+            assert_eq!(call(absent.clone()).unwrap(), None, "{absent}");
+        }
+
+        assert_eq!(call(json!("0")).unwrap(), Some(Reported::Parsed(0)));
+        assert_eq!(call(json!(0)).unwrap(), Some(Reported::Parsed(0)));
+        assert_eq!(call(json!("12345")).unwrap(), Some(Reported::Parsed(12345)));
+        assert_eq!(call(json!(12345)).unwrap(), Some(Reported::Parsed(12345)));
+        assert_eq!(
+            call(json!("welcome-agent")).unwrap(),
+            Some(Reported::Unreadable("welcome-agent".to_string()))
+        );
+        assert!(call(json!([1])).is_err());
     }
 
     #[test]

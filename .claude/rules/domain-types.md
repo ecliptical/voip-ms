@@ -24,7 +24,8 @@ native-typed forms and treat `"0000-00-00"` placeholders as `None`.
 **A value the crate cannot read costs its own field, not the response.** A
 `*Response` is one value built from one envelope, so a deserializer that errors
 on a single field discards every record beside it -- the caller gets an error
-instead of the rows that were fine. Every response date is therefore
+instead of the rows that were fine. Every response date, and `getQueues`'
+`agent_announcement` and `voice_announcement` (5a), are therefore
 [`crate::Reported<T>`] (`Parsed(T)` or `Unreadable(String)`), and every
 substituted enum carries `Unknown(String)`. The wrapper keeps the text rather
 than answering `None`, which would discard it: the caller can still salvage what
@@ -313,11 +314,24 @@ in `xtask/src/field_overrides.rs`:
   live API rather than guessed, using `cargo run --example call_raw`:
   `getReportEstimatedHoldTime` really does offer `once` beside `yes`/`no`, so
   `report_hold_time_agent` is the enum and not the `bool` its sample implied;
-  a recording slot accepts `none` and `0` interchangeably and always reports
-  `0`, so `u64` loses nothing; `volume=1` stores the quiet rendition while `0`
-  (or anything else) stores the normal one; and a mailbox created from
-  `digits=01` comes back as `1`, so the leading zero the docs' example shows is
-  normalized away and `mailbox` is a number rather than an identifier.
+  a ring group's recording slot accepts `none` and `0` interchangeably and
+  always reports `0`, so `u64` loses nothing; `volume=1` stores the quiet
+  rendition while `0` (or anything else) stores the normal one; and a mailbox
+  created from `digits=01` comes back as `1`, so the leading zero the docs'
+  example shows is normalized away and `mailbox` is a number rather than an
+  identifier.
+
+  A queue's `agent_announcement` and `voice_announcement` do not normalize
+  the same way: a production `getQueues` call failed on an
+  `agent_announcement` holding a string that was not a number, most likely
+  the documented `none` (the value was not logged). So on `getQueues` both
+  read as `Reported<u64>` (`RECORDING_SLOT_RESPONSE_PATHS`): a number is
+  `Parsed`, and `Parsed(0)` also means no recording, the value `setQueue`
+  takes to clear the slot; blank, `-1` and `none` in any case are `None`;
+  other text is `Unreadable`. `setQueue` keeps `u64`, since what it accepts
+  cannot be measured while it does not answer on the test account. The
+  queue's third slot, `join_announcement`, is documented the same way but
+  stays a `String` on both sides, which already holds `none`.
 * **Declarative enum overrides** in
   `tools/api-response-overrides.json` under the new `enums` (variant
   list with wire strings) and `field_types` (field-name → enum-name)

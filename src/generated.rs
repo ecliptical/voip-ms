@@ -16972,11 +16972,21 @@ pub struct GetQueuesResponseQueue {
         deserialize_with = "crate::responses::deserialize_opt_u64_from_string_or_number"
     )]
     pub priority_weight: Option<u64>,
+    /// The recording this slot plays.
+    ///
+    /// [`Reported::Parsed`](crate::Reported::Parsed) carries a recording
+    /// number from `getRecordings`, sent as a number or a string of
+    /// digits. `Parsed(0)` also means no recording: `0` is the value
+    /// `SetQueueParams` sends to clear the slot. `None` means no
+    /// recording too: the field was absent, empty, `-1` or `none` in
+    /// any letter case.
+    /// [`Reported::Unreadable`](crate::Reported::Unreadable) carries any
+    /// other text verbatim.
     #[serde(
         default,
-        deserialize_with = "crate::responses::deserialize_opt_u64_from_string_or_number"
+        deserialize_with = "crate::responses::deserialize_opt_reported_recording"
     )]
-    pub agent_announcement: Option<u64>,
+    pub agent_announcement: Option<crate::Reported<u64>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_from_wire_text::<EstimatedHoldTimeAnnounce, _>"
@@ -17038,11 +17048,21 @@ pub struct GetQueuesResponseQueue {
         deserialize_with = "crate::responses::deserialize_opt_via::<crate::Seconds, _>"
     )]
     pub wrapup_time: Option<crate::Seconds>,
+    /// The recording this slot plays.
+    ///
+    /// [`Reported::Parsed`](crate::Reported::Parsed) carries a recording
+    /// number from `getRecordings`, sent as a number or a string of
+    /// digits. `Parsed(0)` also means no recording: `0` is the value
+    /// `SetQueueParams` sends to clear the slot. `None` means no
+    /// recording too: the field was absent, empty, `-1` or `none` in
+    /// any letter case.
+    /// [`Reported::Unreadable`](crate::Reported::Unreadable) carries any
+    /// other text verbatim.
     #[serde(
         default,
-        deserialize_with = "crate::responses::deserialize_opt_u64_from_string_or_number"
+        deserialize_with = "crate::responses::deserialize_opt_reported_recording"
     )]
-    pub voice_announcement: Option<u64>,
+    pub voice_announcement: Option<crate::Reported<u64>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_via::<crate::Seconds, _>"

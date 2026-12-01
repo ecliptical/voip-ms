@@ -317,10 +317,11 @@ impl<'a> Emitter<'a> {
                     Some(o) => o.response_deserializer.as_deref(),
                     None => scalar_deserializer(shape),
                 };
+                let doc = render_field_doc(override_.and_then(|o| o.response_doc.as_deref()));
                 let attrs = render_field_attrs(deser);
                 let body = format!(
                     "{RESPONSE_DERIVES}pub struct {name} {{\n\
-                         {attrs}    pub value: Option<{inner_ty}>,\n\
+                         {doc}{attrs}    pub value: Option<{inner_ty}>,\n\
                      }}\n",
                 );
 
@@ -412,6 +413,9 @@ impl<'a> Emitter<'a> {
             } else {
                 format!("Option<{rust_ty}>")
             };
+            body.push_str(&render_field_doc(
+                override_.and_then(|o| o.response_doc.as_deref()),
+            ));
             let attrs = render_field_attrs(deser);
             if rust_ident.trim_start_matches("r#") == *fname {
                 body.push_str(&attrs);
@@ -518,6 +522,13 @@ impl<'a> Emitter<'a> {
             _ => "serde_json::Value".into(),
         }
     }
+}
+
+fn render_field_doc(doc: Option<&str>) -> String {
+    doc.into_iter()
+        .flat_map(str::lines)
+        .map(|line| format!("{}\n", format!("    /// {line}").trim_end()))
+        .collect()
 }
 
 fn render_field_attrs(deser: Option<&str>) -> String {

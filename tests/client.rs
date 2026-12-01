@@ -3428,6 +3428,67 @@ async fn a_transaction_history_span_does_not_lose_the_response() {
     );
 }
 
+#[tokio::test]
+async fn a_queue_announcement_holding_text_does_not_lose_the_response() {
+    use voip_ms::{GetQueuesParams, Reported};
+
+    let (server, client) = fixture().await;
+
+    let cases: [(Value, Option<Reported<u64>>); 9] = [
+        (json!("none"), None),
+        (json!("NONE"), None),
+        (json!(""), None),
+        (json!("-1"), None),
+        (json!("0"), Some(Reported::Parsed(0))),
+        (json!("12345"), Some(Reported::Parsed(12345))),
+        (json!(12345), Some(Reported::Parsed(12345))),
+        (
+            json!("welcome-agent"),
+            Some(Reported::Unreadable("welcome-agent".to_string())),
+        ),
+        (Value::Null, None),
+    ];
+    // Each value goes in both slots, the agent's directly and the callers'
+    // from the next case, so neither slot sees only one kind of value.
+    let queues: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (agent, _))| {
+            json!({
+                "queue": i.to_string(),
+                "agent_announcement": agent,
+                "voice_announcement": cases[(i + 1) % cases.len()].0,
+            })
+        })
+        .collect();
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/rest.php"))
+        .and(query_param("method", "getQueues"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "queues": queues,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let envelope = client
+        .get_queues(&GetQueuesParams::default())
+        .await
+        .unwrap();
+
+    assert_eq!(envelope.queues.len(), cases.len());
+    for (i, queue) in envelope.queues.iter().enumerate() {
+        assert_eq!(queue.agent_announcement, cases[i].1, "agent, case {i}");
+        assert_eq!(
+            queue.voice_announcement,
+            cases[(i + 1) % cases.len()].1,
+            "voice, case {i}"
+        );
+    }
+}
+
 /// Awaits `call` under an outer bound, so a limit that never fires fails the
 /// test instead of hanging the binary.
 async fn settled<T>(call: impl std::future::Future<Output = T>) -> T {
