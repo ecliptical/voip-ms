@@ -1421,6 +1421,8 @@ pub enum ApiStatus {
     Success,
     /// `success_test` -- The request was made with `test` set and was accepted; nothing was saved
     SuccessTest,
+    /// `account_not_supported` -- This account cannot sign in to the customer portal. Please contact support.
+    AccountNotSupported,
     /// `account_with_dids` -- The Account has DIDs assigned to it.
     AccountWithDIDs,
     /// `api_limit_exceeded` -- API requests limit per minute has been reached
@@ -2410,6 +2412,7 @@ impl ApiStatus {
         match self {
             ApiStatus::Success => "success",
             ApiStatus::SuccessTest => "success_test",
+            ApiStatus::AccountNotSupported => "account_not_supported",
             ApiStatus::AccountWithDIDs => "account_with_dids",
             ApiStatus::APILimitExceeded => "api_limit_exceeded",
             ApiStatus::APINotEnabled => "api_not_enabled",
@@ -2925,6 +2928,7 @@ impl ApiStatus {
         match s {
             "success" => ApiStatus::Success,
             "success_test" => ApiStatus::SuccessTest,
+            "account_not_supported" => ApiStatus::AccountNotSupported,
             "account_with_dids" => ApiStatus::AccountWithDIDs,
             "api_limit_exceeded" => ApiStatus::APILimitExceeded,
             "api_not_enabled" => ApiStatus::APINotEnabled,
@@ -3441,6 +3445,9 @@ impl ApiStatus {
             ApiStatus::Success => Some("The request succeeded"),
             ApiStatus::SuccessTest => {
                 Some("The request was made with `test` set and was accepted; nothing was saved")
+            }
+            ApiStatus::AccountNotSupported => {
+                Some("This account cannot sign in to the customer portal. Please contact support.")
             }
             ApiStatus::AccountWithDIDs => Some("The Account has DIDs assigned to it."),
             ApiStatus::APILimitExceeded => Some("API requests limit per minute has been reached"),
@@ -7837,23 +7844,9 @@ pub struct GetRecordingsParams {
 /// Parameters for [`Client::get_registration_status`] (wire method `getRegistrationStatus`).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct GetRegistrationStatusParams {
-    /// Specific Account (Example: '100001_VoIP') (required)
+    /// Specific Account (Example: '100001_VoIP')
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-}
-
-impl GetRegistrationStatusParams {
-    /// A `GetRegistrationStatusParams` with the parameters the VoIP.ms docs
-    /// mark as required: `account`.
-    ///
-    /// The marking is the docs' word, not the API's: a field asked for here may
-    /// still be optional in practice, and one left out may turn out to be
-    /// needed.
-    pub fn new(account: impl Into<String>) -> Self {
-        Self {
-            account: Some(account.into()),
-        }
-    }
 }
 
 /// \- Retrieves a list of 'ReportEstimateHoldTime' Types if no additional
@@ -10191,7 +10184,8 @@ pub struct SetCallHuntingParams {
     /// random) (required)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<RingGroupOrder>,
-    /// The list of members assigned to the call hunting (required)
+    /// The list of members assigned to the call hunting (up to 25 members)
+    /// (required)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<String>,
     /// The maximum time the call rings the member, one item per member in

@@ -1729,8 +1729,8 @@
     },
     "getRegistrationStatus": {
       "account": {
-        "doc": "Specific Account (Example: '100001_VoIP') (required)",
-        "required": true
+        "doc": "Specific Account (Example: '100001_VoIP')",
+        "required": false
       }
     },
     "getReportEstimatedHoldTime": {
@@ -2879,7 +2879,7 @@
         "required": true
       },
       "members": {
-        "doc": "The list of members assigned to the call hunting (required)",
+        "doc": "The list of members assigned to the call hunting (up to 25 members) (required)",
         "required": true
       },
       "music": {

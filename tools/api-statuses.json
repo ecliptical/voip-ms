@@ -2,6 +2,10 @@
   "version": 1,
   "statuses": [
     {
+      "code": "account_not_supported",
+      "description": "This account cannot sign in to the customer portal. Please contact support."
+    },
+    {
       "code": "account_with_dids",
       "description": "The Account has DIDs assigned to it."
     },
@@ -1914,5 +1918,5 @@
       "description": "This Password is too weak or too common"
     }
   ],
-  "digest": "d9b5074987817c62"
+  "digest": "ecdfde0b1402fe34"
 }
