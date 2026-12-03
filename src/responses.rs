@@ -490,8 +490,23 @@ fn parse_bare(s: &str) -> Option<WallClock> {
 
 /// A `<wall clock> <IANA zone name>` value split into its two parts, or `None`
 /// when the text after the last space is not a zone name.
+///
+/// [`crate::SERVER_ZONE`]'s name answers the compiled-in zone without a
+/// database lookup, so the hour that zone repeats, which the qualification
+/// helpers write in this form, reads back on a system with no time zone
+/// database. Only a word that starts with a letter is looked up: every IANA
+/// name does and no time or offset does, and a lookup that misses takes the
+/// database's write lock.
 fn split_zone_name(s: &str) -> Option<(&str, TimeZone)> {
     let (wall, zone) = s.rsplit_once(' ')?;
+    if Some(zone) == crate::SERVER_ZONE.iana_name() {
+        return Some((wall, crate::SERVER_ZONE.clone()));
+    }
+
+    if !zone.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+
     Some((wall, TimeZone::get(zone).ok()?))
 }
 
@@ -1393,6 +1408,19 @@ mod tests {
             ))
         );
         assert!(call(json!(["2026-09-22 18:47:40"])).is_err());
+    }
+
+    /// The server zone's name must not need the database, which a system
+    /// without one cannot answer. jiff's `==` tells a compiled-in zone from one
+    /// the database returns, so getting `SERVER_ZONE` back shows no lookup ran.
+    #[test]
+    fn the_server_zone_name_reads_without_a_database_lookup() {
+        let looked_up = TimeZone::get("America/Toronto").unwrap();
+        assert_ne!(looked_up, crate::SERVER_ZONE);
+
+        let (wall, zone) = split_zone_name("2026-11-01 01:30:00 America/Toronto").unwrap();
+        assert_eq!(wall, "2026-11-01 01:30:00");
+        assert_eq!(zone, crate::SERVER_ZONE);
     }
 
     /// The offset check reads the time portion, so the date's own hyphens

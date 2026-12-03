@@ -41,7 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fallback for a system with no database (a container image without
   `/usr/share/zoneinfo`). A caller that sets `default-features = false` loses
   it unless it lists it. `SERVER_ZONE`'s rules are compiled in either way, so
-  every response timestamp resolves on any system.
+  every timestamp in the server zone, record-listing ones included, resolves
+  and reads back on any system. A mailbox zone's timestamps need the zone from
+  a database, as the caller's `TimeZone` does.
 - `TimezoneName` parses a name as `Known` only when the database spells it
   the way VoIP.ms sent it. The database ignores letter case, so
   `america/new_york` is now `Unrecognized` rather than `Known` with a name
