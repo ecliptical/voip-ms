@@ -499,10 +499,9 @@ async fn money_and_id_params_serialize_exactly() {
 
 #[tokio::test]
 async fn date_params_serialize_as_iso_dates() {
-    // Date-range params are `NaiveDate`; its `Serialize` emits the
+    // Date-range params are `jiff::civil::Date`; its `Serialize` emits the
     // `YYYY-MM-DD` wire form the docs specify.
     use voip_ms::GetCDRParams;
-    use voip_ms::chrono::NaiveDate;
 
     let (server, client) = fixture().await;
 
@@ -517,8 +516,8 @@ async fn date_params_serialize_as_iso_dates() {
         .await;
 
     let params = GetCDRParams {
-        date_from: NaiveDate::from_ymd_opt(2026, 1, 1),
-        date_to: NaiveDate::from_ymd_opt(2026, 1, 31),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 1, 1)),
+        date_to: Some(voip_ms::jiff::civil::date(2026, 1, 31)),
         ..Default::default()
     };
     client.get_cdr_raw(&params).await.unwrap();
@@ -1131,7 +1130,7 @@ fn voicemail_message_date_accepts_full_timestamp() {
     use voip_ms::GetVoicemailMessagesResponse;
 
     // VoIP.ms fills `date` on a voicemail message with a full timestamp, not
-    // a bare date. Typed as `NaiveDate`, this failed with "trailing input".
+    // a bare date. Typed as a bare date, this failed with "trailing input".
     let vm: GetVoicemailMessagesResponse = serde_json::from_value(json!({
         "status": "success",
         "messages": [{
@@ -1147,10 +1146,7 @@ fn voicemail_message_date_accepts_full_timestamp() {
     assert_eq!(
         messages[0].date.as_ref().and_then(voip_ms::Reported::get),
         Some(voip_ms::WallClock::Bare(
-            chrono::NaiveDate::from_ymd_opt(2023, 6, 26)
-                .unwrap()
-                .and_hms_opt(15, 37, 5)
-                .unwrap()
+            voip_ms::jiff::civil::date(2023, 6, 26).at(15, 37, 5, 0)
         ))
     );
 }
@@ -1179,33 +1175,22 @@ fn assert_voicemail_messages_in_toronto(messages: &[voip_ms::GetVoicemailMessage
         .iter()
         .map(|m| m.date.as_ref().and_then(Reported::get))
         .collect();
-    let zoned = |at: &str| {
-        Some(WallClock::Zoned(
-            chrono::DateTime::parse_from_rfc3339(at).unwrap(),
-        ))
-    };
+    let zoned = |at: &str| Some(at_offset(at));
     assert_eq!(dates[0], zoned("2026-03-08T01:30:00-05:00"));
     assert_eq!(dates[1], zoned("2026-03-08T03:30:00-04:00"));
     // 01:30 happens twice that night, so no offset is guessed at.
     assert_eq!(
         dates[2],
         Some(WallClock::Bare(
-            chrono::NaiveDate::from_ymd_opt(2026, 11, 1)
-                .unwrap()
-                .and_hms_opt(1, 30, 0)
-                .unwrap()
+            voip_ms::jiff::civil::date(2026, 11, 1).at(1, 30, 0, 0)
         ))
     );
     assert_eq!(dates[3], None);
     // Either side of the change names the same kind of instant: 06:30 UTC and
     // 07:30 UTC, an hour apart as the wall clocks are two.
-    let utc = |i: usize| {
-        dates[i]
-            .and_then(|d| d.zoned())
-            .map(|d| d.to_utc().to_rfc3339())
-    };
-    assert_eq!(utc(0).as_deref(), Some("2026-03-08T06:30:00+00:00"));
-    assert_eq!(utc(1).as_deref(), Some("2026-03-08T07:30:00+00:00"));
+    let utc = |i: usize| dates[i].and_then(|d| d.instant()).map(|d| d.to_string());
+    assert_eq!(utc(0).as_deref(), Some("2026-03-08T06:30:00Z"));
+    assert_eq!(utc(1).as_deref(), Some("2026-03-08T07:30:00Z"));
 }
 
 #[tokio::test]
@@ -1227,7 +1212,7 @@ async fn typed_voicemail_messages_in_zone_qualifies_each_row() {
     let response = client
         .get_voicemail_messages_in_zone(
             &voip_ms::GetVoicemailMessagesParams::new(101),
-            chrono_tz::America::Toronto,
+            &voip_ms::jiff::tz::TimeZone::get("America/Toronto").unwrap(),
         )
         .await
         .unwrap();
@@ -1256,10 +1241,7 @@ async fn typed_voicemail_messages_without_a_zone_stay_bare() {
     assert_eq!(
         date,
         Some(voip_ms::WallClock::Bare(
-            chrono::NaiveDate::from_ymd_opt(2026, 3, 8)
-                .unwrap()
-                .and_hms_opt(1, 30, 0)
-                .unwrap()
+            voip_ms::jiff::civil::date(2026, 3, 8).at(1, 30, 0, 0)
         ))
     );
 }
@@ -1287,7 +1269,11 @@ async fn a_raw_voicemail_messages_call_is_qualified_by_attach_zone() {
     let timestamps = voip_ms::zone_timestamps("getVoicemailMessages")
         .unwrap()
         .paths;
-    voip_ms::attach_zone(&mut envelope, chrono_tz::America::Toronto, timestamps);
+    voip_ms::attach_zone(
+        &mut envelope,
+        &voip_ms::jiff::tz::TimeZone::get("America/Toronto").unwrap(),
+        timestamps,
+    );
     assert_eq!(envelope["messages"][0]["date"], "2026-03-08 01:30:00-05:00");
     assert_eq!(envelope["messages"][1]["date"], "2026-03-08 03:30:00-04:00");
     assert_eq!(
@@ -1316,13 +1302,14 @@ async fn a_single_voicemail_message_is_qualified_on_both_routes() {
         .mount(&server)
         .await;
 
-    let expected = Some(voip_ms::WallClock::Zoned(
-        chrono::DateTime::parse_from_rfc3339("2026-09-22T18:47:40-04:00").unwrap(),
-    ));
+    let expected = Some(at_offset("2026-09-22T18:47:40-04:00"));
     let params = voip_ms::GetVoicemailMessagesParams::new(101);
 
     let typed = client
-        .get_voicemail_messages_in_zone(&params, chrono_tz::America::Toronto)
+        .get_voicemail_messages_in_zone(
+            &params,
+            &voip_ms::jiff::tz::TimeZone::get("America/Toronto").unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(typed.messages.len(), 1);
@@ -1337,7 +1324,7 @@ async fn a_single_voicemail_message_is_qualified_on_both_routes() {
     let mut envelope = client.get_voicemail_messages_raw(&params).await.unwrap();
     voip_ms::attach_zone(
         &mut envelope,
-        chrono_tz::America::Toronto,
+        &voip_ms::jiff::tz::TimeZone::get("America/Toronto").unwrap(),
         voip_ms::zone_timestamps("getVoicemailMessages")
             .unwrap()
             .paths,
@@ -1371,7 +1358,7 @@ fn zone_timestamps_names_each_zone_source_and_its_paths() {
             paths: &["/dids/*/order_date"],
         })
     );
-    assert_eq!(TimestampZone::Server.zone(), Some(SERVER_ZONE));
+    assert_eq!(TimestampZone::Server.zone(), Some(SERVER_ZONE.clone()));
     assert_eq!(TimestampZone::Supplied.zone(), None);
     // The two lookups do not overlap: a timestamp is qualified one way.
     assert_eq!(voip_ms::zone_timestamps("getCDR"), None);
@@ -1409,9 +1396,9 @@ async fn a_server_zone_method_qualifies_its_timestamps_on_its_own() {
     let order_date = |i: usize| dids[i].order_date.as_ref().and_then(voip_ms::Reported::get);
     assert_eq!(
         order_date(0)
-            .and_then(|d| d.zoned())
-            .map(|d| d.to_utc().to_rfc3339()),
-        Some("2026-09-23T17:19:31+00:00".to_string())
+            .and_then(|d| d.instant())
+            .map(|d| d.to_string()),
+        Some("2026-09-23T17:19:31Z".to_string())
     );
     assert_eq!(
         order_date(1).map(|d| d.to_string()),
@@ -2208,7 +2195,7 @@ async fn record_listing_timezone_resolves_zone_to_its_window_number() {
 
     let params = GetSMSParams {
         from: Some("2026-07-15".into()),
-        timezone: Some(voip_ms::chrono_tz::Asia::Kolkata),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("Asia/Kolkata").unwrap()),
         ..Default::default()
     };
     client.get_sms_raw(&params).await.unwrap();
@@ -2230,9 +2217,9 @@ async fn cdr_timezone_resolves_its_window_number_from_date_from() {
         .await;
 
     let params = GetCDRParams {
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 1, 15),
-        date_to: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 1, 16),
-        timezone: Some(voip_ms::chrono_tz::America::New_York),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 1, 15)),
+        date_to: Some(voip_ms::jiff::civil::date(2026, 1, 16)),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()),
         ..Default::default()
     };
     client.get_cdr_raw(&params).await.unwrap();
@@ -2240,9 +2227,7 @@ async fn cdr_timezone_resolves_its_window_number_from_date_from() {
 
 /// A record-listing date as the typed read qualifies it.
 fn zoned(rfc3339: &str) -> Option<voip_ms::Reported<voip_ms::WallClock>> {
-    Some(voip_ms::Reported::Parsed(voip_ms::WallClock::Zoned(
-        voip_ms::chrono::DateTime::parse_from_rfc3339(rfc3339).unwrap(),
-    )))
+    Some(voip_ms::Reported::Parsed(at_offset(rfc3339)))
 }
 
 #[tokio::test]
@@ -2264,8 +2249,8 @@ async fn record_listing_without_a_zone_asks_for_utc_days() {
         .await;
 
     let params = GetCDRParams {
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 9, 23),
-        date_to: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 9, 23),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 9, 23)),
+        date_to: Some(voip_ms::jiff::civil::date(2026, 9, 23)),
         ..Default::default()
     };
     let envelope = client.get_cdr(&params).await.unwrap();
@@ -2306,9 +2291,8 @@ async fn record_listing_timestamps_name_the_instant_whatever_was_sent() {
     let typed: voip_ms::GetCDRResponse = serde_json::from_value(envelope).unwrap();
     let date = typed.cdr[0].date.as_ref().and_then(voip_ms::Reported::get);
     assert_eq!(
-        date.and_then(|d| d.zoned())
-            .map(|d| d.to_utc().to_rfc3339()),
-        Some("2026-09-23T16:28:34+00:00".to_string())
+        date.and_then(|d| d.instant()).map(|d| d.to_string()),
+        Some("2026-09-23T16:28:34Z".to_string())
     );
 }
 
@@ -2333,17 +2317,14 @@ async fn record_listing_leaves_the_repeated_hour_bare() {
 
     let params = GetCDRParams {
         // November 2: Eastern is back on -5, so UTC days are `0`.
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 11, 2),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 11, 2)),
         ..Default::default()
     };
     let envelope = client.get_cdr(&params).await.unwrap();
     assert_eq!(
         envelope.cdr[0].date,
         Some(voip_ms::Reported::Parsed(voip_ms::WallClock::Bare(
-            voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 11, 1)
-                .unwrap()
-                .and_hms_opt(1, 30, 0)
-                .unwrap()
+            voip_ms::jiff::civil::date(2026, 11, 1).at(1, 30, 0, 0)
         )))
     );
     assert_eq!(envelope.cdr[1].date, zoned("2026-11-01T03:30:00-05:00"));
@@ -2398,7 +2379,7 @@ async fn record_listing_odd_timestamp_costs_only_its_own_row() {
 
     let params = GetCDRParams {
         // A January start sends `0`, which moves every row back five hours.
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 1, 15),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 1, 15)),
         ..Default::default()
     };
     let envelope = client.get_cdr(&params).await.unwrap();
@@ -2461,9 +2442,9 @@ async fn record_listing_half_hour_zone_round_trips_its_fraction() {
         .await;
 
     let params = GetCDRParams {
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 9, 23),
-        date_to: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 9, 23),
-        timezone: Some(voip_ms::chrono_tz::Asia::Kolkata),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 9, 23)),
+        date_to: Some(voip_ms::jiff::civil::date(2026, 9, 23)),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("Asia/Kolkata").unwrap()),
         ..Default::default()
     };
     let envelope = client.get_cdr(&params).await.unwrap();
@@ -2486,7 +2467,7 @@ async fn record_listing_timezone_without_a_query_date_errors() {
         .await;
 
     let params = GetSMSParams {
-        timezone: Some(voip_ms::chrono_tz::America::New_York),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()),
         ..Default::default()
     };
     let err = client.get_sms_raw(&params).await.unwrap_err();
@@ -2538,10 +2519,13 @@ async fn record_listing_unparseable_date_errors_without_a_zone_too() {
         .mount(&server)
         .await;
 
-    for timezone in [None, Some(voip_ms::chrono_tz::America::New_York)] {
+    for timezone in [
+        None,
+        Some(voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()),
+    ] {
         let params = GetSMSParams {
             from: Some("15/07/2026".into()),
-            timezone,
+            timezone: timezone.clone(),
             ..Default::default()
         };
         let err = client.get_sms_raw(&params).await.unwrap_err();
@@ -2615,7 +2599,7 @@ async fn cdr_window_falls_back_to_date_to() {
             .await;
 
         let params = GetCDRParams {
-            date_to: voip_ms::chrono::NaiveDate::from_ymd_opt(date_to.0, date_to.1, date_to.2),
+            date_to: Some(voip_ms::jiff::civil::date(date_to.0, date_to.1, date_to.2)),
             ..Default::default()
         };
         client.get_cdr_raw(&params).await.unwrap();
@@ -2639,8 +2623,8 @@ async fn record_listing_utc_minus_12_is_refused_during_eastern_dst() {
         .await;
 
     let params = GetCDRParams {
-        date_from: voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 7, 15),
-        timezone: Some(voip_ms::chrono_tz::Etc::GMTPlus12),
+        date_from: Some(voip_ms::jiff::civil::date(2026, 7, 15)),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("Etc/GMT+12").unwrap()),
         ..Default::default()
     };
     let err = client.get_cdr(&params).await.unwrap_err();
@@ -2677,12 +2661,14 @@ async fn named_zone_timezone_serializes_as_iana_name() {
         .await;
 
     let params = GetTimezonesParams {
-        timezone: Some(voip_ms::chrono_tz::America::New_York),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()),
     };
     let envelope = client.get_timezones(&params).await.unwrap();
     assert_eq!(
         envelope.timezones[0].value,
-        Some(TimezoneName::Known(voip_ms::chrono_tz::America::New_York))
+        Some(TimezoneName::Known(
+            voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()
+        ))
     );
     assert_eq!(
         envelope.timezones[1].value,
@@ -3283,7 +3269,7 @@ async fn the_polymorphic_client_filters_still_take_a_string() {
 
 #[tokio::test]
 async fn an_unreadable_date_costs_its_own_field_and_nothing_else() {
-    use voip_ms::{GetDIDsInfoParams, Reported, chrono::NaiveDate};
+    use voip_ms::{GetDIDsInfoParams, Reported};
 
     // A response is one value built from one envelope, so a date VoIP.ms
     // spells in a form this crate does not model reads as `Unreadable` with
@@ -3314,9 +3300,7 @@ async fn an_unreadable_date_costs_its_own_field_and_nothing_else() {
     assert_eq!(envelope.dids.len(), 3);
     assert_eq!(
         envelope.dids[0].next_billing,
-        Some(Reported::Parsed(
-            NaiveDate::from_ymd_opt(2026, 10, 8).unwrap()
-        ))
+        Some(Reported::Parsed(voip_ms::jiff::civil::date(2026, 10, 8)))
     );
     assert_eq!(
         envelope.dids[1].next_billing,
@@ -3330,7 +3314,7 @@ async fn an_unreadable_date_costs_its_own_field_and_nothing_else() {
 
 #[tokio::test]
 async fn a_transaction_history_span_does_not_lose_the_response() {
-    use voip_ms::{GetTransactionHistoryParams, TransactionDate, chrono::NaiveDate};
+    use voip_ms::{GetTransactionHistoryParams, TransactionDate};
 
     // The row that totals a usage-metered charge over the requested window
     // reports that window in place of a timestamp: it reads as a `Period`, and
@@ -3367,8 +3351,8 @@ async fn a_transaction_history_span_does_not_lose_the_response() {
 
     let envelope = client
         .get_transaction_history(&GetTransactionHistoryParams {
-            date_from: NaiveDate::from_ymd_opt(2026, 8, 1),
-            date_to: NaiveDate::from_ymd_opt(2026, 9, 21),
+            date_from: Some(voip_ms::jiff::civil::date(2026, 8, 1)),
+            date_to: Some(voip_ms::jiff::civil::date(2026, 9, 21)),
         })
         .await
         .unwrap();
@@ -3377,10 +3361,7 @@ async fn a_transaction_history_span_does_not_lose_the_response() {
     assert_eq!(
         envelope.transactions[0].date,
         Some(TransactionDate::At(
-            NaiveDate::from_ymd_opt(2026, 9, 8)
-                .unwrap()
-                .and_hms_opt(1, 19, 49)
-                .unwrap()
+            voip_ms::jiff::civil::date(2026, 9, 8).at(1, 19, 49, 0)
         ))
     );
     // The migration path the changelog gives: the previous wall clock, and
@@ -3390,12 +3371,7 @@ async fn a_transaction_history_span_does_not_lose_the_response() {
             .date
             .as_ref()
             .and_then(TransactionDate::at),
-        Some(
-            NaiveDate::from_ymd_opt(2026, 9, 8)
-                .unwrap()
-                .and_hms_opt(1, 19, 49)
-                .unwrap()
-        )
+        Some(voip_ms::jiff::civil::date(2026, 9, 8).at(1, 19, 49, 0))
     );
     assert_eq!(
         envelope.transactions[1]
@@ -3407,17 +3383,15 @@ async fn a_transaction_history_span_does_not_lose_the_response() {
     assert_eq!(
         envelope.transactions[1].date,
         Some(TransactionDate::Period {
-            from: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
-            to: NaiveDate::from_ymd_opt(2026, 8, 31).unwrap(),
+            from: voip_ms::jiff::civil::date(2026, 8, 1),
+            to: voip_ms::jiff::civil::date(2026, 8, 31),
         })
     );
     assert_eq!(envelope.transactions[2].date, None);
     // A date with no time of day stays a date rather than gaining a midnight.
     assert_eq!(
         envelope.transactions[3].date,
-        Some(TransactionDate::On(
-            NaiveDate::from_ymd_opt(2026, 8, 14).unwrap()
-        ))
+        Some(TransactionDate::On(voip_ms::jiff::civil::date(2026, 8, 14)))
     );
     // The synthesized row names no transaction and is metered to four decimal
     // places; both survive beside the range.
@@ -3738,4 +3712,15 @@ async fn set_email_to_fax_reports_the_configuration_id() {
         .unwrap();
 
     assert_eq!(resp.id, Some(37876));
+}
+
+/// An RFC 3339 timestamp as the zoned wall clock it names, built without the
+/// crate's readers.
+fn at_offset(rfc3339: &str) -> voip_ms::WallClock {
+    let at: voip_ms::jiff::Timestamp = rfc3339.parse().unwrap();
+    let offset = voip_ms::jiff::fmt::temporal::Pieces::parse(rfc3339)
+        .unwrap()
+        .to_numeric_offset()
+        .unwrap();
+    voip_ms::WallClock::Zoned { at, offset }
 }

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
-use voip_ms::chrono::NaiveDate;
+use voip_ms::jiff::civil::Date;
 use voip_ms::rust_decimal::Decimal;
 
 /// How far the harness goes within each selected area.
@@ -243,11 +243,11 @@ pub struct Cli {
     /// Start date (`YYYY-MM-DD`) for `getTransactionHistory`; required together
     /// with `--transaction-date-to` for that probe to run.
     #[arg(long)]
-    pub transaction_date_from: Option<NaiveDate>,
+    pub transaction_date_from: Option<Date>,
 
     /// End date (`YYYY-MM-DD`) for `getTransactionHistory`.
     #[arg(long)]
-    pub transaction_date_to: Option<NaiveDate>,
+    pub transaction_date_to: Option<Date>,
 
     /// Account or sub-account (`100001_VoIP`) for `getCallTranscriptions`; required
     /// together with `--transcription-date-from` and `--transcription-date-to`
@@ -257,11 +257,11 @@ pub struct Cli {
 
     /// Start date (`YYYY-MM-DD`) for `getCallTranscriptions`.
     #[arg(long)]
-    pub transcription_date_from: Option<NaiveDate>,
+    pub transcription_date_from: Option<Date>,
 
     /// End date (`YYYY-MM-DD`) for `getCallTranscriptions`.
     #[arg(long)]
-    pub transcription_date_to: Option<NaiveDate>,
+    pub transcription_date_to: Option<Date>,
 
     // --- porting (costly) --------------------------------------------------
     /// A DID to probe `getPortability` against (the read-side, non-committing
@@ -449,11 +449,11 @@ pub struct AccountConfig {
     pub client_id: Option<u64>,
     pub payment_amount: Option<Decimal>,
     pub charge_amount: Option<Decimal>,
-    pub transaction_date_from: Option<NaiveDate>,
-    pub transaction_date_to: Option<NaiveDate>,
+    pub transaction_date_from: Option<Date>,
+    pub transaction_date_to: Option<Date>,
     pub transcription_account: Option<String>,
-    pub transcription_date_from: Option<NaiveDate>,
-    pub transcription_date_to: Option<NaiveDate>,
+    pub transcription_date_from: Option<Date>,
+    pub transcription_date_to: Option<Date>,
 }
 
 /// porting costly-depth inputs. `getPortability`/`getLNP*` fire with their id

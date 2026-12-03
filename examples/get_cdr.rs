@@ -22,11 +22,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (username, password) = credentials()?;
     let date_from = std::env::var("VOIP_MS_DATE_FROM")
         .map_err(|_| "VOIP_MS_DATE_FROM is not set")?
-        .parse::<voip_ms::chrono::NaiveDate>()
+        .parse::<voip_ms::jiff::civil::Date>()
         .map_err(|_| "VOIP_MS_DATE_FROM must be YYYY-MM-DD")?;
     let date_to = std::env::var("VOIP_MS_DATE_TO")
         .map_err(|_| "VOIP_MS_DATE_TO is not set")?
-        .parse::<voip_ms::chrono::NaiveDate>()
+        .parse::<voip_ms::jiff::civil::Date>()
         .map_err(|_| "VOIP_MS_DATE_TO must be YYYY-MM-DD")?;
 
     let client = Client::new(username, password);

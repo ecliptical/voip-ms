@@ -20,8 +20,8 @@
 //! | `integer`     | `u64`            | `deserialize_opt_u64_from_string_or_number`        |
 //! | `decimal`     | `rust_decimal::Decimal` | `deserialize_opt_decimal_from_string_or_number` |
 //! | `bool_yn` / `bool_01` | `bool`   | `deserialize_opt_bool_from_string_number_or_yn`    |
-//! | `date`        | `voip_ms::Reported<chrono::NaiveDate>`     | `deserialize_opt_reported_date`   |
-//! | `datetime`    | `Reported<chrono::NaiveDateTime>` | `deserialize_opt_reported_datetime` |
+//! | `date`        | `voip_ms::Reported<jiff::civil::Date>`     | `deserialize_opt_reported_date`   |
+//! | `datetime`    | `Reported<jiff::civil::DateTime>` | `deserialize_opt_reported_datetime` |
 
 use std::collections::BTreeMap;
 
@@ -89,7 +89,7 @@ pub struct TimestampField {
 /// [`emit_response_structs`] emits it.
 ///
 /// A `datetime` the walk cannot name is an error rather than a silent omission:
-/// the field would still be emitted, as a bare `NaiveDateTime`, and the offset
+/// the field would still be emitted, as a bare `jiff::civil::DateTime`, and the offset
 /// the request carried would be dropped for it alone -- the miss the
 /// `fields.is_empty()` check in `cmd_gen` cannot see, because some other field
 /// covered it.
@@ -515,8 +515,8 @@ impl<'a> Emitter<'a> {
                 ScalarTy::Integer => "u64".into(),
                 ScalarTy::Decimal => "rust_decimal::Decimal".into(),
                 ScalarTy::BoolYn | ScalarTy::Bool01 => "bool".into(),
-                ScalarTy::Date => "crate::Reported<chrono::NaiveDate>".into(),
-                ScalarTy::DateTime => "crate::Reported<chrono::NaiveDateTime>".into(),
+                ScalarTy::Date => "crate::Reported<jiff::civil::Date>".into(),
+                ScalarTy::DateTime => "crate::Reported<jiff::civil::DateTime>".into(),
                 ScalarTy::String | ScalarTy::Empty => "String".into(),
             },
             _ => "serde_json::Value".into(),

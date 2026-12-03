@@ -23,7 +23,7 @@ use crate::config::Depth;
 use crate::harness::area::{Area, AreaCtx, CostClass};
 use crate::harness::fixtures::read_back_zoned;
 use crate::harness::{Outcome, Report};
-use voip_ms::chrono_tz::Tz;
+use voip_ms::jiff::tz::TimeZone;
 use voip_ms::{Client, Error, GetCDRParams, GetCDRResponse, Reported};
 
 pub struct Cdr;
@@ -34,10 +34,7 @@ const AREA: &str = "cdr";
 /// whole-hour zone that shifts with DST, so its wire value depends on when the
 /// run happens; `Asia/Kolkata` sits on a half hour, and only a live run can
 /// show whether voip.ms keeps that half hour or truncates it away.
-const ROUND_TRIP_ZONES: &[Tz] = &[
-    voip_ms::chrono_tz::America::New_York,
-    voip_ms::chrono_tz::Asia::Kolkata,
-];
+const ROUND_TRIP_ZONES: &[&str] = &["America/New_York", "Asia/Kolkata"];
 
 #[async_trait(?Send)]
 impl Area for Cdr {
@@ -85,16 +82,18 @@ impl Area for Cdr {
         // One UTC read shared by every zone compared against it, rather than one
         // per zone over identical rows.
         let at_utc = typed_get_cdr(ctx.client, &params).await;
-        for tz in ROUND_TRIP_ZONES {
+        for name in ROUND_TRIP_ZONES {
+            let tz = TimeZone::get(name)
+                .expect("the bundled time zone database names every round-trip zone");
             // Every zone reports under its own key whatever happens, so a
             // failed UTC read fails these checks rather than removing them --
             // a vanished key reads as a check that stopped existing.
             let outcome = match &at_utc {
-                Ok(at_utc) => offset_round_trip(ctx.client, &params, at_utc, *tz).await,
+                Ok(at_utc) => offset_round_trip(ctx.client, &params, at_utc, &tz).await,
                 Err(outcome) => outcome.clone(),
             };
 
-            report.record(AREA, &format!("fixture:getCDR:{tz}"), outcome);
+            report.record(AREA, &format!("fixture:getCDR:{name}"), outcome);
         }
     }
 }
@@ -106,9 +105,13 @@ impl Area for Cdr {
 /// name spans a day apart. Comparing reads requires one returned value, not two
 /// calls.
 fn window_params() -> GetCDRParams {
-    let today = voip_ms::chrono::Local::now().date_naive();
+    let today = voip_ms::jiff::ZonedDateTime::now().date();
     GetCDRParams {
-        date_from: Some(today - voip_ms::chrono::Duration::days(30)),
+        date_from: Some(
+            today
+                .checked_sub(voip_ms::jiff::Span::new().days(30))
+                .expect("30 days before today is a date"),
+        ),
         date_to: Some(today),
         answered: Some(true),
         no_answer: Some(true),
@@ -134,10 +137,11 @@ async fn offset_round_trip(
     client: &Client,
     params: &GetCDRParams,
     at_utc: &GetCDRResponse,
-    tz: Tz,
+    tz: &TimeZone,
 ) -> Outcome {
+    let name = tz.iana_name().unwrap_or_default();
     let zoned = GetCDRParams {
-        timezone: Some(tz),
+        timezone: Some(tz.clone()),
         ..params.clone()
     };
     let at_zone = match typed_get_cdr(client, &zoned).await {
@@ -156,7 +160,7 @@ async fn offset_round_trip(
                 .date
                 .as_ref()
                 .and_then(Reported::get)
-                .and_then(|d| d.zoned()),
+                .and_then(|d| d.instant()),
         ) else {
             continue;
         };
@@ -166,14 +170,14 @@ async fn offset_round_trip(
             .iter()
             .find(|r| r.unique_id.as_deref() == Some(id))
             .and_then(|r| r.date.as_ref().and_then(Reported::get))
-            .and_then(|d| d.zoned())
+            .and_then(|d| d.instant())
         else {
             continue;
         };
 
         if zone_date != utc_date {
             return Outcome::Fail(format!(
-                "call {id} reads {utc_date} at UTC but {zone_date} at {tz}; voip.ms did not \
+                "call {id} reads {utc_date} at UTC but {zone_date} at {name}; voip.ms did not \
                  shift by `timezone + 5` hours, so the qualification undid the wrong shift"
             ));
         }
@@ -183,7 +187,7 @@ async fn offset_round_trip(
 
     if compared == 0 {
         return Outcome::Skip(format!(
-            "no call in the window carries a date and an id at both UTC and {tz}"
+            "no call in the window carries a date and an id at both UTC and {name}"
         ));
     }
 

@@ -5057,7 +5057,7 @@ pub struct CreateSubAccountParams {
         skip_serializing_if = "Option::is_none",
         rename = "reseller_nextbilling"
     )]
-    pub reseller_next_billing: Option<chrono::NaiveDate>,
+    pub reseller_next_billing: Option<jiff::civil::Date>,
     /// True if you want to charge Package Setup Fee after Save
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -5176,7 +5176,7 @@ pub struct CreateVoicemailParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// True for Saying the Caller ID (required)
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -6299,10 +6299,10 @@ pub struct GetBalanceManagementParams {
 pub struct GetCDRParams {
     /// Start Date for Filtering CDR (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering CDR (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
     /// Include Answered Calls to CDR
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -6338,7 +6338,7 @@ pub struct GetCDRParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filters CDR by Call Type (Values from getCallTypes)
     #[serde(skip_serializing_if = "Option::is_none", rename = "calltype")]
     pub call_type: Option<String>,
@@ -6358,7 +6358,7 @@ impl GetCDRParams {
     /// The marking is the docs' word, not the API's: a field asked for here may
     /// still be optional in practice, and one left out may turn out to be
     /// needed.
-    pub fn new(date_from: chrono::NaiveDate, date_to: chrono::NaiveDate) -> Self {
+    pub fn new(date_from: jiff::civil::Date, date_to: jiff::civil::Date) -> Self {
         Self {
             date_from: Some(date_from),
             date_to: Some(date_to),
@@ -6372,9 +6372,9 @@ impl GetCDRParams {
 #[derive(Serialize)]
 struct GetCDRParamsWire {
     #[serde(skip_serializing_if = "Option::is_none")]
-    date_from: Option<chrono::NaiveDate>,
+    date_from: Option<jiff::civil::Date>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    date_to: Option<chrono::NaiveDate>,
+    date_to: Option<jiff::civil::Date>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_flag_01"
@@ -6409,7 +6409,8 @@ impl TryFrom<&GetCDRParams> for GetCDRParamsWire {
     type Error = crate::ParamsError;
 
     fn try_from(p: &GetCDRParams) -> std::result::Result<Self, Self::Error> {
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, p.date_from, p.date_to)?;
+        let timezone =
+            crate::TimezoneOffset::for_query(p.timezone.as_ref(), p.date_from, p.date_to)?;
         Ok(Self {
             date_from: p.date_from,
             date_to: p.date_to,
@@ -6506,10 +6507,10 @@ pub struct GetCallRecordingsParams {
     /// Start Date for Filtering Call Recording (Example:'2018-11-01')
     /// (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering Call Recording (Example:'2018-12-01') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
     /// Call Type for Filtering Call Recording (Accepted values: 'all',
     /// 'incoming' and 'outgoing')
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -6526,8 +6527,8 @@ impl GetCallRecordingsParams {
     /// needed.
     pub fn new(
         account: impl Into<String>,
-        date_from: chrono::NaiveDate,
-        date_to: chrono::NaiveDate,
+        date_from: jiff::civil::Date,
+        date_to: jiff::civil::Date,
     ) -> Self {
         Self {
             account: Some(account.into()),
@@ -6548,10 +6549,10 @@ pub struct GetCallTranscriptionsParams {
     pub account: Option<String>,
     /// End Date for Filtering (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
     /// Start Date for Filtering (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// Filters by Call Type (Values from getCallTypes)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call_type: Option<String>,
@@ -6568,8 +6569,8 @@ impl GetCallTranscriptionsParams {
     /// needed.
     pub fn new(
         account: impl Into<String>,
-        date_to: chrono::NaiveDate,
-        date_from: chrono::NaiveDate,
+        date_to: jiff::civil::Date,
+        date_from: jiff::civil::Date,
     ) -> Self {
         Self {
             account: Some(account.into()),
@@ -6781,10 +6782,10 @@ pub struct GetConferenceRecordingsParams {
     pub conference: Option<u64>,
     /// Start Date for Filtering Transactions (Example: '2016-06-03')
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering Transactions (Example: '2016-06-04')
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
 }
 
 impl GetConferenceRecordingsParams {
@@ -7513,7 +7514,7 @@ pub struct GetMMSParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filter to recive all MMSs and SMSs, 1 recive all SMS and MMS, 0 if only
     /// need MMS, important: the sms ID must be 0
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -7551,17 +7552,18 @@ impl TryFrom<&GetMMSParams> for GetMMSParamsWire {
             d.map(str::trim)
                 .filter(|d| !d.is_empty())
                 .map(|d| {
-                    d.parse::<chrono::NaiveDate>()
-                        .map_err(|_| crate::ParamsError::InvalidDate {
+                    crate::responses::parse_wire_date(d).ok_or_else(|| {
+                        crate::ParamsError::InvalidDate {
                             param,
                             value: d.to_string(),
-                        })
+                        }
+                    })
                 })
                 .transpose()
         };
         let from = parse("from", p.from.as_deref())?;
         let to = parse("to", p.to.as_deref())?;
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, from, to)?;
+        let timezone = crate::TimezoneOffset::for_query(p.timezone.as_ref(), from, to)?;
         Ok(Self {
             mms: p.mms,
             from: p.from.clone(),
@@ -7894,10 +7896,10 @@ impl GetResellerBalanceParams {
 pub struct GetResellerCDRParams {
     /// Start Date for Filtering CDR (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering CDR (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
     /// ID for a specific Reseller Client (Example: 561115) (required)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<u64>,
@@ -7936,7 +7938,7 @@ pub struct GetResellerCDRParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filters CDR by Call Type (Values from getCallTypes)
     #[serde(skip_serializing_if = "Option::is_none", rename = "calltype")]
     pub call_type: Option<String>,
@@ -7956,7 +7958,7 @@ impl GetResellerCDRParams {
     /// The marking is the docs' word, not the API's: a field asked for here may
     /// still be optional in practice, and one left out may turn out to be
     /// needed.
-    pub fn new(date_from: chrono::NaiveDate, date_to: chrono::NaiveDate, client: u64) -> Self {
+    pub fn new(date_from: jiff::civil::Date, date_to: jiff::civil::Date, client: u64) -> Self {
         Self {
             date_from: Some(date_from),
             date_to: Some(date_to),
@@ -7971,9 +7973,9 @@ impl GetResellerCDRParams {
 #[derive(Serialize)]
 struct GetResellerCDRParamsWire {
     #[serde(skip_serializing_if = "Option::is_none")]
-    date_from: Option<chrono::NaiveDate>,
+    date_from: Option<jiff::civil::Date>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    date_to: Option<chrono::NaiveDate>,
+    date_to: Option<jiff::civil::Date>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client: Option<u64>,
     #[serde(
@@ -8010,7 +8012,8 @@ impl TryFrom<&GetResellerCDRParams> for GetResellerCDRParamsWire {
     type Error = crate::ParamsError;
 
     fn try_from(p: &GetResellerCDRParams) -> std::result::Result<Self, Self::Error> {
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, p.date_from, p.date_to)?;
+        let timezone =
+            crate::TimezoneOffset::for_query(p.timezone.as_ref(), p.date_from, p.date_to)?;
         Ok(Self {
             date_from: p.date_from,
             date_to: p.date_to,
@@ -8068,7 +8071,7 @@ pub struct GetResellerMMSParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filter to recive all SMSs and MMSs, 1 recive all SMS and MMS, 0 if only
     /// need SMS, important: the sms ID must be 0
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -8124,17 +8127,18 @@ impl TryFrom<&GetResellerMMSParams> for GetResellerMMSParamsWire {
             d.map(str::trim)
                 .filter(|d| !d.is_empty())
                 .map(|d| {
-                    d.parse::<chrono::NaiveDate>()
-                        .map_err(|_| crate::ParamsError::InvalidDate {
+                    crate::responses::parse_wire_date(d).ok_or_else(|| {
+                        crate::ParamsError::InvalidDate {
                             param,
                             value: d.to_string(),
-                        })
+                        }
+                    })
                 })
                 .transpose()
         };
         let from = parse("from", p.from.as_deref())?;
         let to = parse("to", p.to.as_deref())?;
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, from, to)?;
+        let timezone = crate::TimezoneOffset::for_query(p.timezone.as_ref(), from, to)?;
         Ok(Self {
             mms: p.mms,
             client: p.client,
@@ -8192,7 +8196,7 @@ pub struct GetResellerSMSParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filter to recive all SMSs and MMSs, 1 recive all SMS and MMS, 0 if only
     /// need SMS, important: the sms ID must be 0
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -8248,17 +8252,18 @@ impl TryFrom<&GetResellerSMSParams> for GetResellerSMSParamsWire {
             d.map(str::trim)
                 .filter(|d| !d.is_empty())
                 .map(|d| {
-                    d.parse::<chrono::NaiveDate>()
-                        .map_err(|_| crate::ParamsError::InvalidDate {
+                    crate::responses::parse_wire_date(d).ok_or_else(|| {
+                        crate::ParamsError::InvalidDate {
                             param,
                             value: d.to_string(),
-                        })
+                        }
+                    })
                 })
                 .transpose()
         };
         let from = parse("from", p.from.as_deref())?;
         let to = parse("to", p.to.as_deref())?;
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, from, to)?;
+        let timezone = crate::TimezoneOffset::for_query(p.timezone.as_ref(), from, to)?;
         Ok(Self {
             sms: p.sms,
             client: p.client,
@@ -8358,7 +8363,7 @@ pub struct GetSMSParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// Filter to recive all SMSs and MMSs, 1 recive all SMS and MMS, 0 if only
     /// need SMS, important: the sms ID must be 0
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -8396,17 +8401,18 @@ impl TryFrom<&GetSMSParams> for GetSMSParamsWire {
             d.map(str::trim)
                 .filter(|d| !d.is_empty())
                 .map(|d| {
-                    d.parse::<chrono::NaiveDate>()
-                        .map_err(|_| crate::ParamsError::InvalidDate {
+                    crate::responses::parse_wire_date(d).ok_or_else(|| {
+                        crate::ParamsError::InvalidDate {
                             param,
                             value: d.to_string(),
-                        })
+                        }
+                    })
                 })
                 .transpose()
         };
         let from = parse("from", p.from.as_deref())?;
         let to = parse("to", p.to.as_deref())?;
-        let timezone = crate::TimezoneOffset::for_query(p.timezone, from, to)?;
+        let timezone = crate::TimezoneOffset::for_query(p.timezone.as_ref(), from, to)?;
         Ok(Self {
             sms: p.sms,
             from: p.from.clone(),
@@ -8532,7 +8538,7 @@ pub struct GetTimezonesParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
 }
 
 /// \- Retrieves the Transaction History records between two dates.
@@ -8542,10 +8548,10 @@ pub struct GetTimezonesParams {
 pub struct GetTransactionHistoryParams {
     /// Start Date for Filtering Transactions (Example: '2016-06-03') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering Transactions (Example: '2016-06-04') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
 }
 
 impl GetTransactionHistoryParams {
@@ -8555,7 +8561,7 @@ impl GetTransactionHistoryParams {
     /// The marking is the docs' word, not the API's: a field asked for here may
     /// still be optional in practice, and one left out may turn out to be
     /// needed.
-    pub fn new(date_from: chrono::NaiveDate, date_to: chrono::NaiveDate) -> Self {
+    pub fn new(date_from: jiff::civil::Date, date_to: jiff::civil::Date) -> Self {
         Self {
             date_from: Some(date_from),
             date_to: Some(date_to),
@@ -8655,7 +8661,7 @@ pub struct GetVoicemailMessagesParams {
     /// Eastern days, not UTC ones; whether those days observe DST, as
     /// `SERVER_ZONE` does, was not measured.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// End Date for Filtering Voicemail Messages (Example: '2016-01-30')
     ///
     /// Not matched in the mailbox's zone, so a message can match a day other
@@ -8663,7 +8669,7 @@ pub struct GetVoicemailMessagesParams {
     /// Eastern days, not UTC ones; whether those days observe DST, as
     /// `SERVER_ZONE` does, was not measured.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
 }
 
 impl GetVoicemailMessagesParams {
@@ -8708,10 +8714,10 @@ pub struct GetVoicemailTranscriptionsParams {
     pub mailbox: Option<u64>,
     /// End Date for Filtering (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_to: Option<chrono::NaiveDate>,
+    pub date_to: Option<jiff::civil::Date>,
     /// Start Date for Filtering (Example: '2010-11-30') (required)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_from: Option<chrono::NaiveDate>,
+    pub date_from: Option<jiff::civil::Date>,
     /// Name for specific Folder (Example: 'INBOX', values from:
     /// getVoicemailFolders) (required)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -8729,8 +8735,8 @@ impl GetVoicemailTranscriptionsParams {
     /// needed.
     pub fn new(
         mailbox: u64,
-        date_to: chrono::NaiveDate,
-        date_from: chrono::NaiveDate,
+        date_to: jiff::civil::Date,
+        date_from: jiff::civil::Date,
         folder: VoicemailFolder,
     ) -> Self {
         Self {
@@ -12189,7 +12195,7 @@ pub struct SetSubAccountParams {
         skip_serializing_if = "Option::is_none",
         rename = "reseller_nextbilling"
     )]
-    pub reseller_next_billing: Option<chrono::NaiveDate>,
+    pub reseller_next_billing: Option<jiff::civil::Date>,
     /// True if you want to charge Package Setup Fee after Save
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -12358,7 +12364,7 @@ pub struct SetVoicemailParams {
         skip_serializing_if = "Option::is_none",
         serialize_with = "crate::responses::serialize_opt_tz"
     )]
-    pub timezone: Option<chrono_tz::Tz>,
+    pub timezone: Option<jiff::tz::TimeZone>,
     /// True for Saying the Caller ID (required)
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -13258,7 +13264,7 @@ pub struct GetBackOrdersResponseBackOrder {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_datetime"
     )]
-    pub order_date: Option<crate::Reported<chrono::NaiveDateTime>>,
+    pub order_date: Option<crate::Reported<jiff::civil::DateTime>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -13988,7 +13994,7 @@ pub struct GetChargesResponseCharge {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDate>>,
+    pub date: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_decimal_from_string_or_number"
@@ -14460,7 +14466,7 @@ pub struct GetConferenceRecordingsResponseRecording {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_datetime"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDateTime>>,
+    pub date: Option<crate::Reported<jiff::civil::DateTime>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -14694,7 +14700,7 @@ pub struct GetDIDsInfoResponseDID {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub next_billing: Option<crate::Reported<chrono::NaiveDate>>,
+    pub next_billing: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_wall_clock"
@@ -14709,7 +14715,7 @@ pub struct GetDIDsInfoResponseDID {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub reseller_next_billing: Option<crate::Reported<chrono::NaiveDate>>,
+    pub reseller_next_billing: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_decimal_from_string_or_number"
@@ -15272,7 +15278,7 @@ pub struct GetDepositsResponseDeposit {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDate>>,
+    pub date: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_decimal_from_string_or_number"
@@ -15579,7 +15585,7 @@ pub struct GetFAXNumbersInfoResponseNumber {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub reseller_next_billing: Option<crate::Reported<chrono::NaiveDate>>,
+    pub reseller_next_billing: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_decimal_from_string_or_number"
@@ -16066,7 +16072,7 @@ pub struct GetLNPDetailsResponseNote {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDate>>,
+    pub date: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_string_from_string_number_or_bool"
@@ -16246,7 +16252,7 @@ pub struct GetLNPDetailsResponse {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_datetime"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDateTime>>,
+    pub date: Option<crate::Reported<jiff::civil::DateTime>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_string_from_string_number_or_bool",
@@ -16322,7 +16328,7 @@ pub struct GetLNPNotesResponseList {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub date: Option<crate::Reported<chrono::NaiveDate>>,
+    pub date: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_string_from_string_number_or_bool"
@@ -18152,7 +18158,7 @@ pub struct GetSubAccountsResponseAccount {
         deserialize_with = "crate::responses::deserialize_opt_reported_date",
         rename = "reseller_nextbilling"
     )]
-    pub reseller_next_billing: Option<crate::Reported<chrono::NaiveDate>>,
+    pub reseller_next_billing: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_bool_from_string_number_or_yn"
@@ -18489,7 +18495,7 @@ pub struct GetVPRIsResponseVPRI {
         default,
         deserialize_with = "crate::responses::deserialize_opt_reported_date"
     )]
-    pub next_billing: Option<crate::Reported<chrono::NaiveDate>>,
+    pub next_billing: Option<crate::Reported<jiff::civil::Date>>,
     #[serde(
         default,
         deserialize_with = "crate::responses::deserialize_opt_bool_from_string_number_or_yn"
@@ -20923,7 +20929,7 @@ impl Client {
         self.call_in_zone(
             "getCallRecording",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_CALL_RECORDING_TIMESTAMPS,
         )
         .await
@@ -20953,7 +20959,7 @@ impl Client {
         self.call_in_zone(
             "getCallRecordings",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_CALL_RECORDINGS_TIMESTAMPS,
         )
         .await
@@ -21251,7 +21257,7 @@ impl Client {
         self.call_in_zone(
             "getDIDsInfo",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_DIDS_INFO_TIMESTAMPS,
         )
         .await
@@ -21467,7 +21473,7 @@ impl Client {
         self.call_in_zone(
             "getFaxMessages",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_FAX_MESSAGES_TIMESTAMPS,
         )
         .await
@@ -21883,7 +21889,7 @@ impl Client {
         self.call_in_zone(
             "getMediaMMS",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_MEDIA_MMS_TIMESTAMPS,
         )
         .await
@@ -22158,7 +22164,7 @@ impl Client {
         self.call_in_zone(
             "getRegistrationStatus",
             params,
-            crate::SERVER_ZONE,
+            &crate::SERVER_ZONE,
             GET_REGISTRATION_STATUS_TIMESTAMPS,
         )
         .await
@@ -22692,7 +22698,7 @@ impl Client {
     pub async fn get_voicemail_messages_in_zone(
         &self,
         params: &GetVoicemailMessagesParams,
-        zone: chrono_tz::Tz,
+        zone: &jiff::tz::TimeZone,
     ) -> Result<GetVoicemailMessagesResponse> {
         self.call_in_zone(
             "getVoicemailMessages",

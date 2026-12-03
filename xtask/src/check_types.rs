@@ -40,7 +40,7 @@ const READ_VERB: &str = "get";
 
 /// `family.field` pairs whose two types are meant to differ.
 ///
-/// * `voicemail.timezone` -- strict `chrono_tz::Tz` to write and the tolerant
+/// * `voicemail.timezone` -- strict `jiff::tz::TimeZone` to write and the tolerant
 ///   `TimezoneName` to read, because voip.ms still reports legacy zone names
 ///   the IANA database dropped while the crate must never send one.
 /// * `music_on_hold.volume` -- the param is the documented `1`/`0` quiet

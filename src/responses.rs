@@ -24,8 +24,10 @@
 //! copying it.
 
 use crate::generated::GetRecordingFileResponse;
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
-use chrono_tz::Tz;
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use jiff::fmt::temporal::Pieces;
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use rust_decimal::Decimal;
 use serde::de::value::{BorrowedStrDeserializer, MapAccessDeserializer};
 use serde::de::{Error as DeError, IntoDeserializer, MapAccess, SeqAccess, Unexpected, Visitor};
@@ -304,12 +306,38 @@ pub(crate) const OFFSET_DATETIME_WIRE_FORMAT: &str = "%Y-%m-%d %H:%M:%S%:z";
 /// The wire spelling of a VoIP.ms calendar date.
 const DATE_WIRE_FORMAT: &str = "%Y-%m-%d";
 
+/// A `YYYY-MM-DD` calendar date. A month or day of one digit is accepted.
+pub(crate) fn parse_wire_date(s: &str) -> Option<Date> {
+    Date::strptime(DATE_WIRE_FORMAT, s).ok()
+}
+
+/// A `YYYY-MM-DD HH:MM:SS` wall clock. A component of one digit is accepted.
+pub(crate) fn parse_wire_datetime(s: &str) -> Option<DateTime> {
+    DateTime::strptime(DATETIME_WIRE_FORMAT, s).ok()
+}
+
+/// Write `at` in the wire spelling of a timestamp.
+pub(crate) fn write_wire_datetime(f: &mut impl std::fmt::Write, at: DateTime) -> std::fmt::Result {
+    write!(f, "{}", at.strftime(DATETIME_WIRE_FORMAT))
+}
+
+/// Write `at` in the wire spelling of a timestamp, as the wall clock at `offset`
+/// with `offset` appended.
+pub(crate) fn write_wire_offset_datetime(
+    f: &mut impl std::fmt::Write,
+    at: Timestamp,
+    offset: Offset,
+) -> std::fmt::Result {
+    let at = at.to_zoned_datetime(TimeZone::fixed(offset));
+    write!(f, "{}", at.strftime(OFFSET_DATETIME_WIRE_FORMAT))
+}
+
 /// Whether a trimmed wire value carries no date: absent, or the zero-date
 /// placeholder.
 ///
 /// The placeholder is recognized by its date rather than by an exact match,
-/// because either precision reaches either kind of field -- a `NaiveDate` field
-/// can receive `0000-00-00 00:00:00` and a `NaiveDateTime` field a bare
+/// because either precision reaches either kind of field -- a `Date` field can
+/// receive `0000-00-00 00:00:00` and a `DateTime` field a bare
 /// `0000-00-00`, and an exact comparison folds one spelling while failing the
 /// whole envelope on the other.
 fn is_blank_or_zero_date(trimmed: &str) -> bool {
@@ -340,8 +368,8 @@ fn is_zero_date(trimmed: &str) -> bool {
 /// The offset is looked for after the last `T` or space, so the date's own
 /// hyphens cannot be mistaken for its sign. The digit count is deliberately
 /// loose (`-4:00` as well as `-04:00`): being generous here is safe, since a
-/// value this accepts and chrono rejects degrades, while one this refuses fails
-/// the envelope.
+/// value this accepts and the parser rejects degrades, while one this refuses
+/// fails the envelope.
 pub(crate) fn names_offset(s: &str) -> bool {
     let s = s.trim();
     if s.ends_with('Z') || s.ends_with('z') {
@@ -362,10 +390,18 @@ pub(crate) fn names_offset(s: &str) -> bool {
 
 /// A timestamp that names its offset, in the wire spelling with the offset
 /// appended or as RFC 3339.
-fn parse_offset_datetime(s: &str) -> Option<DateTime<FixedOffset>> {
-    DateTime::parse_from_str(s, OFFSET_DATETIME_WIRE_FORMAT)
-        .or_else(|_| DateTime::parse_from_rfc3339(s))
-        .ok()
+fn parse_offset_datetime(s: &str) -> Option<WallClock> {
+    let (wall, offset) = match jiff::fmt::strtime::parse(OFFSET_DATETIME_WIRE_FORMAT, s) {
+        Ok(tm) => (tm.to_datetime().ok()?, tm.offset()?),
+        Err(_) => {
+            let pieces = Pieces::parse(s).ok()?;
+            let wall = pieces.date().to_datetime(pieces.time()?);
+            (wall, pieces.to_numeric_offset()?)
+        }
+    };
+
+    let at = offset.to_timestamp(wall).ok()?;
+    Some(WallClock::Zoned { at, offset })
 }
 
 /// Deserialize a timestamp that may or may not name its UTC offset into a
@@ -388,8 +424,8 @@ where
     D: Deserializer<'de>,
 {
     deserialize_opt_reported(deserializer, |s| match split_zone_name(s) {
-        Some((wall, zone)) => zone_named(wall, zone),
-        None if names_offset(s) => parse_offset_datetime(s).map(WallClock::Zoned),
+        Some((wall, zone)) => zone_named(wall, &zone),
+        None if names_offset(s) => parse_offset_datetime(s),
         None => parse_bare(s),
     })
 }
@@ -425,9 +461,12 @@ where
     }
 
     let parsed = match split_zone_name(&text) {
-        Some((wall, zone)) if zone == crate::SERVER_ZONE => zone_named(wall, zone),
+        Some((wall, zone)) if zone.iana_name() == crate::SERVER_ZONE.iana_name() => {
+            zone_named(wall, &crate::SERVER_ZONE)
+        }
+
         Some(_) => None,
-        None if names_offset(&text) => parse_offset_datetime(&text).map(WallClock::Zoned),
+        None if names_offset(&text) => parse_offset_datetime(&text),
         None if parse_bare(&text).is_some() => {
             return Err(D::Error::custom(format!(
                 "record-listing timestamp {text} names no offset; qualify the envelope with \
@@ -446,42 +485,58 @@ where
 
 /// A `YYYY-MM-DD HH:MM:SS` wall clock.
 fn parse_bare(s: &str) -> Option<WallClock> {
-    NaiveDateTime::parse_from_str(s, DATETIME_WIRE_FORMAT)
-        .ok()
-        .map(WallClock::Bare)
+    parse_wire_datetime(s).map(WallClock::Bare)
 }
 
 /// A `<wall clock> <IANA zone name>` value split into its two parts, or `None`
 /// when the text after the last space is not a zone name.
-fn split_zone_name(s: &str) -> Option<(&str, Tz)> {
+///
+/// [`crate::SERVER_ZONE`]'s name answers the compiled-in zone without a
+/// database lookup, so the hour that zone repeats, which the qualification
+/// helpers write in this form, reads back on a system with no time zone
+/// database. Only a word that starts with a letter is looked up: every IANA
+/// name does and no time or offset does, and a lookup that misses takes the
+/// database's write lock.
+fn split_zone_name(s: &str) -> Option<(&str, TimeZone)> {
     let (wall, zone) = s.rsplit_once(' ')?;
-    Some((wall, zone.parse::<Tz>().ok()?))
+    if Some(zone) == crate::SERVER_ZONE.iana_name() {
+        return Some((wall, crate::SERVER_ZONE.clone()));
+    }
+
+    if !zone.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+
+    Some((wall, TimeZone::get(zone).ok()?))
 }
 
 /// A `<wall clock> <IANA zone name>` value as the instant it names in that
 /// zone, or as [`WallClock::Bare`] when the zone gives that wall clock no
 /// single offset -- the one case the qualification helpers write this form
 /// for. `None` when the wall clock does not parse.
-fn zone_named(wall: &str, zone: Tz) -> Option<WallClock> {
-    let WallClock::Bare(local) = parse_bare(wall)? else {
-        return None;
-    };
-
+fn zone_named(wall: &str, zone: &TimeZone) -> Option<WallClock> {
+    let local = parse_wire_datetime(wall)?;
     Some(match resolve_in(zone, local) {
-        Some(at) => WallClock::Zoned(at),
+        Some((at, offset)) => WallClock::Zoned { at, offset },
         None => WallClock::Bare(local),
     })
 }
 
-/// `local` as an instant in `zone`, with the offset in force then, or `None`
-/// when `zone` repeats or skips that wall clock or is at an offset with a
-/// seconds part there (a zone's pre-standard local mean time, which the wire
+/// `local` as an instant in `zone`, with the offset in force then, or
+/// `None` when `zone` repeats or skips that wall clock or is at an offset with
+/// a seconds part there (a zone's pre-standard local mean time, which the wire
 /// spelling cannot carry, since it stops at minutes).
-pub(crate) fn resolve_in(zone: Tz, local: NaiveDateTime) -> Option<DateTime<FixedOffset>> {
-    use chrono::TimeZone;
+pub(crate) fn resolve_in(zone: &TimeZone, local: DateTime) -> Option<(Timestamp, Offset)> {
+    let at = zone.to_ambiguous_timestamp(local);
+    let AmbiguousOffset::Unambiguous { offset } = at.offset() else {
+        return None;
+    };
 
-    let at = zone.from_local_datetime(&local).single()?.fixed_offset();
-    (at.offset().local_minus_utc() % 60 == 0).then_some(at)
+    if offset.seconds() % 60 != 0 {
+        return None;
+    }
+
+    Some((at.unambiguous().ok()?, offset))
 }
 
 pub(crate) fn deserialize_opt_routing<'de, D>(deserializer: D) -> Result<Option<Routing>, D::Error>
@@ -541,26 +596,22 @@ where
 /// does not parse. See [`deserialize_opt_reported`].
 pub(crate) fn deserialize_opt_reported_date<'de, D>(
     deserializer: D,
-) -> Result<Option<Reported<NaiveDate>>, D::Error>
+) -> Result<Option<Reported<Date>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    deserialize_opt_reported(deserializer, |s| {
-        NaiveDate::parse_from_str(s, DATE_WIRE_FORMAT).ok()
-    })
+    deserialize_opt_reported(deserializer, parse_wire_date)
 }
 
 /// Deserialize a response field's timestamp, keeping the wire text when it does
 /// not parse. See [`deserialize_opt_reported`].
 pub(crate) fn deserialize_opt_reported_datetime<'de, D>(
     deserializer: D,
-) -> Result<Option<Reported<NaiveDateTime>>, D::Error>
+) -> Result<Option<Reported<DateTime>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    deserialize_opt_reported(deserializer, |s| {
-        NaiveDateTime::parse_from_str(s, DATETIME_WIRE_FORMAT).ok()
-    })
+    deserialize_opt_reported(deserializer, parse_wire_datetime)
 }
 
 /// Deserialize a recording slot that may hold text instead of a recording
@@ -979,12 +1030,17 @@ where
 /// Serialize an optional named-zone param as its IANA name (`America/New_York`),
 /// the form the voicemail and `getTimezones` methods expect. `None` would be
 /// skipped before reaching here.
-pub(crate) fn serialize_opt_tz<S>(v: &Option<Tz>, s: S) -> Result<S::Ok, S::Error>
+pub(crate) fn serialize_opt_tz<S>(v: &Option<TimeZone>, s: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
     match v {
-        Some(tz) => s.serialize_str(tz.name()),
+        Some(tz) => match tz.iana_name() {
+            Some(name) => s.serialize_str(name),
+            None => Err(serde::ser::Error::custom(
+                "a named-zone param needs a zone with an IANA name, not a fixed offset",
+            )),
+        },
         None => s.serialize_none(),
     }
 }
@@ -1031,6 +1087,15 @@ impl GetRecordingFileResponse {
                 Ok(audio.or(RecordingFileRow::deserialize(row)?.data))
             })
     }
+}
+
+/// An RFC 3339 timestamp at the offset it names, built without the readers
+/// under test.
+#[cfg(test)]
+pub(crate) fn at_offset(rfc3339: &str) -> WallClock {
+    let at: Timestamp = rfc3339.parse().unwrap();
+    let offset = Pieces::parse(rfc3339).unwrap().to_numeric_offset().unwrap();
+    WallClock::Zoned { at, offset }
 }
 
 #[cfg(test)]
@@ -1158,9 +1223,7 @@ mod tests {
         assert_eq!(call(json!("0000-00-00")).unwrap(), None);
         assert_eq!(
             call(json!("2024-03-15")).unwrap(),
-            Some(Reported::Parsed(
-                NaiveDate::from_ymd_opt(2024, 3, 15).unwrap()
-            ))
+            Some(Reported::Parsed(jiff::civil::date(2024, 3, 15)))
         );
         // Unreadable keeps the value instead of erroring, so one odd date
         // costs its own field and not the records beside it.
@@ -1183,10 +1246,7 @@ mod tests {
         assert_eq!(
             call(json!("2024-03-15 08:30:00")).unwrap(),
             Some(Reported::Parsed(
-                NaiveDate::from_ymd_opt(2024, 3, 15)
-                    .unwrap()
-                    .and_hms_opt(8, 30, 0)
-                    .unwrap()
+                jiff::civil::date(2024, 3, 15).at(8, 30, 0, 0)
             ))
         );
         // A date where a timestamp was documented is exactly the drift this
@@ -1236,18 +1296,13 @@ mod tests {
         assert_eq!(call(json!("0000-00-00 00:00:00")).unwrap(), None);
         assert_eq!(
             call(json!("2026-09-23 12:28:34-04:00")).unwrap(),
-            Some(Reported::Parsed(WallClock::Zoned(
-                DateTime::parse_from_rfc3339("2026-09-23T12:28:34-04:00").unwrap()
-            )))
+            Some(Reported::Parsed(at_offset("2026-09-23T12:28:34-04:00")))
         );
         // The repeated fall-back hour, as `attach_offset` writes it.
         assert_eq!(
             call(json!("2026-11-01 01:30:00 America/Toronto")).unwrap(),
             Some(Reported::Parsed(WallClock::Bare(
-                NaiveDate::from_ymd_opt(2026, 11, 1)
-                    .unwrap()
-                    .and_hms_opt(1, 30, 0)
-                    .unwrap()
+                jiff::civil::date(2026, 11, 1).at(1, 30, 0, 0)
             )))
         );
         // A value never qualified is shifted by the number sent, so it names
@@ -1302,16 +1357,9 @@ mod tests {
     fn opt_reported_wall_clock_reads_the_zone_named_form() {
         let call = deserialize_opt_reported_wall_clock::<serde_json::Value>;
         let wall = Some(Reported::Parsed(WallClock::Bare(
-            NaiveDate::from_ymd_opt(2026, 11, 1)
-                .unwrap()
-                .and_hms_opt(1, 30, 0)
-                .unwrap(),
+            jiff::civil::date(2026, 11, 1).at(1, 30, 0, 0),
         )));
-        let zoned = |rfc3339: &str| {
-            Some(Reported::Parsed(WallClock::Zoned(
-                DateTime::parse_from_rfc3339(rfc3339).unwrap(),
-            )))
-        };
+        let zoned = |rfc3339: &str| Some(Reported::Parsed(at_offset(rfc3339)));
         assert_eq!(
             call(json!("2026-11-01 01:30:00 America/Toronto")).unwrap(),
             wall
@@ -1330,10 +1378,7 @@ mod tests {
     #[test]
     fn opt_reported_wall_clock_reads_a_bare_and_a_qualified_value() {
         let call = deserialize_opt_reported_wall_clock::<serde_json::Value>;
-        let wall = NaiveDate::from_ymd_opt(2026, 9, 22)
-            .unwrap()
-            .and_hms_opt(18, 47, 40)
-            .unwrap();
+        let wall = jiff::civil::date(2026, 9, 22).at(18, 47, 40, 0);
         assert_eq!(call(json!(null)).unwrap(), None);
         assert_eq!(call(json!("")).unwrap(), None);
         assert_eq!(call(json!("0000-00-00 00:00:00")).unwrap(), None);
@@ -1345,15 +1390,11 @@ mod tests {
         );
         assert_eq!(
             call(json!("2026-09-22 18:47:40-04:00")).unwrap(),
-            Some(Reported::Parsed(WallClock::Zoned(
-                DateTime::parse_from_rfc3339("2026-09-22T18:47:40-04:00").unwrap()
-            )))
+            Some(Reported::Parsed(at_offset("2026-09-22T18:47:40-04:00")))
         );
         assert_eq!(
             call(json!("2026-09-22T22:47:40Z")).unwrap(),
-            Some(Reported::Parsed(WallClock::Zoned(
-                DateTime::parse_from_rfc3339("2026-09-22T22:47:40+00:00").unwrap()
-            )))
+            Some(Reported::Parsed(at_offset("2026-09-22T22:47:40+00:00")))
         );
         // Neither form parses: the text is kept, as for every response date.
         assert_eq!(
@@ -1367,6 +1408,19 @@ mod tests {
             ))
         );
         assert!(call(json!(["2026-09-22 18:47:40"])).is_err());
+    }
+
+    /// The server zone's name must not need the database, which a system
+    /// without one cannot answer. jiff's `==` tells a compiled-in zone from one
+    /// the database returns, so getting `SERVER_ZONE` back shows no lookup ran.
+    #[test]
+    fn the_server_zone_name_reads_without_a_database_lookup() {
+        let looked_up = TimeZone::get("America/Toronto").unwrap();
+        assert_ne!(looked_up, crate::SERVER_ZONE);
+
+        let (wall, zone) = split_zone_name("2026-11-01 01:30:00 America/Toronto").unwrap();
+        assert_eq!(wall, "2026-11-01 01:30:00");
+        assert_eq!(zone, crate::SERVER_ZONE);
     }
 
     /// The offset check reads the time portion, so the date's own hyphens
@@ -1403,24 +1457,19 @@ mod tests {
         // A date with no time of day stays a date rather than gaining a midnight.
         assert_eq!(
             call(json!("2010-10-29")).unwrap(),
-            Some(TransactionDate::On(
-                NaiveDate::from_ymd_opt(2010, 10, 29).unwrap()
-            ))
+            Some(TransactionDate::On(jiff::civil::date(2010, 10, 29)))
         );
         assert_eq!(
             call(json!("2016-06-03 00:03:46")).unwrap(),
             Some(TransactionDate::At(
-                NaiveDate::from_ymd_opt(2016, 6, 3)
-                    .unwrap()
-                    .and_hms_opt(0, 3, 46)
-                    .unwrap()
+                jiff::civil::date(2016, 6, 3).at(0, 3, 46, 0)
             ))
         );
         assert_eq!(
             call(json!("2026-08-01 to 2026-08-31")).unwrap(),
             Some(TransactionDate::Period {
-                from: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
-                to: NaiveDate::from_ymd_opt(2026, 8, 31).unwrap(),
+                from: jiff::civil::date(2026, 8, 1),
+                to: jiff::civil::date(2026, 8, 31),
             })
         );
         // No form parses, so the value survives instead of failing the record
@@ -1472,7 +1521,9 @@ mod tests {
         assert_eq!(call(json!("  ")).unwrap(), None);
         assert_eq!(
             call(json!("America/New_York")).unwrap(),
-            Some(TimezoneName::Known(chrono_tz::America::New_York))
+            Some(TimezoneName::Known(
+                jiff::tz::TimeZone::get("America/New_York").unwrap()
+            ))
         );
         // A legacy name the IANA database dropped survives verbatim.
         assert_eq!(
@@ -1806,6 +1857,29 @@ mod tests {
             serde_json::to_value(&none).unwrap(),
             json!({"a": null, "b": null, "c": "0"})
         );
+    }
+
+    /// A named-zone param carries an IANA name, and a fixed offset has none to
+    /// send.
+    #[test]
+    fn tz_serializer_sends_the_iana_name_and_refuses_a_zone_without_one() {
+        #[derive(serde::Serialize)]
+        struct TzWrap {
+            #[serde(serialize_with = "serialize_opt_tz")]
+            timezone: Option<TimeZone>,
+        }
+
+        let named = TzWrap {
+            timezone: Some(TimeZone::get("America/New_York").unwrap()),
+        };
+        assert_eq!(
+            serde_json::to_value(&named).unwrap(),
+            json!({"timezone": "America/New_York"})
+        );
+        let fixed = TzWrap {
+            timezone: Some(TimeZone::fixed(jiff::tz::Offset::constant(-4))),
+        };
+        assert!(serde_json::to_value(&fixed).is_err());
     }
 
     #[test]

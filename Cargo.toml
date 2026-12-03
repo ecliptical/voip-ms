@@ -15,7 +15,7 @@ rust-version = "1.88"
 members = [".", "livetest", "xtask"]
 
 [features]
-default = ["rustls-tls-native-roots"]
+default = ["rustls-tls-native-roots", "tzdb-bundle"]
 
 # TLS backend selection -- pick one that matches your deployment.
 # `rustls-tls-native-roots` (default): rustls verifying against the OS trust store.
@@ -23,14 +23,18 @@ default = ["rustls-tls-native-roots"]
 rustls-tls-native-roots = ["reqwest/rustls"]
 native-tls = ["reqwest/native-tls"]
 
+# Bundles the IANA time zone database as a fallback for a system that has none
+# (a container image without `/usr/share/zoneinfo`). jiff reads the system
+# copy first wherever one exists, so the bundle only answers when it is missing.
+tzdb-bundle = ["jiff/tzdb-bundle-always"]
+
 # Exposes `Client::call_raw_unchecked` and `call_multipart_raw_unchecked` --
 # return the raw envelope without classifying its status, for diagnosing
 # unexpected error statuses. Off by default; the live-API harness enables it.
 unchecked-raw = []
 
 [dependencies]
-chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = { version = "0.10", features = ["serde"] }
+jiff = { version = "1.1", features = ["serde", "static"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "multipart", "query"] }
 rust_decimal = "1.43"
 ryu = "1.0"

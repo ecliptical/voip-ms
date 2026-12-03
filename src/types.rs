@@ -4,7 +4,9 @@
 //! Types here are wired into `src/generated.rs` by `xtask` through the
 //! field-name override table in `xtask/src/field_overrides.rs`.
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
+use jiff::civil::{Date, DateTime};
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
+use jiff::{Timestamp, ZonedDateTime};
 use rust_decimal::Decimal;
 use serde::de::{Deserializer, Error as DeError, Visitor};
 use serde::ser::Serializer;
@@ -406,7 +408,7 @@ impl_seconds!(MaxMembers, "Unlimited", "a member count or `Unlimited`");
 /// September readings, not measured: every record on the account measured was
 /// made during DST, and a read made in winter could apply a different base.
 ///
-/// Callers hold a [`chrono_tz::Tz`] on those methods' `timezone` field, and the
+/// Callers hold a [`TimeZone`] on those methods' `timezone` field, and the
 /// crate sends [`TimezoneOffset::for_query`] of it and the query's dates, the
 /// number whose shifted days are that zone's days. The reported timestamps are
 /// qualified by undoing the shift and resolving each one in [`SERVER_ZONE`], so
@@ -449,8 +451,9 @@ impl TimezoneOffset {
     /// `-12..=13` (e.g. `Pacific/Kiritimati`, +14) returns
     /// [`TimezoneOffsetError::OutOfRange`]. This is the zone's offset, not the
     /// number to send; see [`TimezoneOffset::for_window`].
-    pub fn at(tz: chrono_tz::Tz, date: chrono::NaiveDate) -> Result<Self, TimezoneOffsetError> {
-        Self::new(Self::offset_at_noon(tz, date)?)
+    pub fn at(tz: &TimeZone, date: Date) -> Result<Self, TimezoneOffsetError> {
+        let noon = Self::noon_in(tz, date)?;
+        Self::new(Decimal::from(tz.to_offset(noon).seconds()) / Decimal::from(3600))
     }
 
     /// The number to send so that a query starting on `date` reports `tz`'s
@@ -465,19 +468,10 @@ impl TimezoneOffset {
     /// During Eastern DST a UTC-12 zone (`Etc/GMT+12`) needs `-13` and is
     /// refused, where `Pacific/Kiritimati` (+14) needs `13` and fits; outside
     /// DST it is the other way round.
-    pub fn for_window(
-        tz: chrono_tz::Tz,
-        date: chrono::NaiveDate,
-    ) -> Result<Self, TimezoneOffsetError> {
-        use chrono::Offset;
-
+    pub fn for_window(tz: &TimeZone, date: Date) -> Result<Self, TimezoneOffsetError> {
         let noon = Self::noon_in(tz, date)?;
-        let server = noon
-            .with_timezone(&SERVER_ZONE)
-            .offset()
-            .fix()
-            .local_minus_utc();
-        let caller = noon.offset().fix().local_minus_utc();
+        let server = SERVER_ZONE.to_offset(noon).seconds();
+        let caller = tz.to_offset(noon).seconds();
         // A request carrying `n` reports `UTC + server + n + 5`; `n` is chosen
         // so that equals `UTC + caller`.
         let hours =
@@ -493,43 +487,27 @@ impl TimezoneOffset {
     /// [`TimezoneOffsetError::MissingQueryDate`], since the zone would be
     /// silently ignored, and no zone is [`TimezoneOffset::UTC`].
     pub fn for_query(
-        zone: Option<chrono_tz::Tz>,
-        from: Option<chrono::NaiveDate>,
-        to: Option<chrono::NaiveDate>,
+        zone: Option<&TimeZone>,
+        from: Option<Date>,
+        to: Option<Date>,
     ) -> Result<Self, TimezoneOffsetError> {
         match (zone, from.or(to)) {
-            (zone, Some(day)) => Self::for_window(zone.unwrap_or(chrono_tz::UTC), day),
+            (zone, Some(day)) => Self::for_window(zone.unwrap_or(&TimeZone::UTC), day),
             (Some(_), None) => Err(TimezoneOffsetError::MissingQueryDate),
             (None, None) => Ok(Self::UTC),
         }
     }
 
-    /// Local noon on `date` in `tz`.
-    fn noon_in(
-        tz: chrono_tz::Tz,
-        date: chrono::NaiveDate,
-    ) -> Result<chrono::DateTime<chrono_tz::Tz>, TimezoneOffsetError> {
-        use chrono::TimeZone;
+    /// The instant of local noon on `date` in `tz`, the earlier one if `tz`
+    /// repeats it.
+    fn noon_in(tz: &TimeZone, date: Date) -> Result<Timestamp, TimezoneOffsetError> {
+        let noon = tz.to_ambiguous_timestamp(date.at(12, 0, 0, 0));
+        if let AmbiguousOffset::Gap { .. } = noon.offset() {
+            return Err(TimezoneOffsetError::UnresolvableInstant);
+        }
 
-        let noon = date
-            .and_hms_opt(12, 0, 0)
-            .expect("12:00:00 is a valid time");
-        tz.from_local_datetime(&noon)
-            .earliest()
-            .ok_or(TimezoneOffsetError::UnresolvableInstant)
-    }
-
-    /// `tz`'s UTC offset at local noon on `date`, in hours. Whole where the
-    /// offset is on the hour; a fractional zone (India, +5:30) keeps the
-    /// remainder.
-    fn offset_at_noon(
-        tz: chrono_tz::Tz,
-        date: chrono::NaiveDate,
-    ) -> Result<Decimal, TimezoneOffsetError> {
-        use chrono::Offset;
-
-        let seconds = Self::noon_in(tz, date)?.offset().fix().local_minus_utc();
-        Ok(Decimal::from(seconds) / Decimal::from(3600))
+        noon.earlier()
+            .map_err(|_| TimezoneOffsetError::UnresolvableInstant)
     }
 
     /// How far VoIP.ms moves a [`SERVER_ZONE`] wall clock for a request
@@ -556,7 +534,11 @@ impl TimezoneOffset {
 /// DID order, a fax, an MMS and a SIP registration. Every one reported the
 /// Eastern wall clock at UTC-04:00 in September. VoIP.ms documents its servers
 /// as Eastern time following the US and Canadian DST rules.
-pub const SERVER_ZONE: chrono_tz::Tz = chrono_tz::America::Toronto;
+///
+/// The zone's rules are compiled in from jiff's bundled database rather than
+/// looked up at run time, so the crate reads every timestamp the same way on a
+/// system with no time zone database.
+pub static SERVER_ZONE: TimeZone = jiff::tz::get!("America/Toronto");
 
 /// Where a method's response timestamps get the named zone they are rendered
 /// in.
@@ -571,9 +553,9 @@ pub enum TimestampZone {
 
 impl TimestampZone {
     /// The zone, or `None` when the caller has to supply it.
-    pub fn zone(&self) -> Option<chrono_tz::Tz> {
+    pub fn zone(&self) -> Option<TimeZone> {
         match self {
-            TimestampZone::Server => Some(SERVER_ZONE),
+            TimestampZone::Server => Some(SERVER_ZONE.clone()),
             TimestampZone::Supplied => None,
         }
     }
@@ -644,9 +626,8 @@ impl Serialize for TimezoneOffset {
     }
 }
 
-/// A named time zone as VoIP.ms reports it: a parsed [`chrono_tz::Tz`] when
-/// the bundled IANA database recognizes the name, or the verbatim wire string
-/// when it does not.
+/// A named time zone as VoIP.ms reports it: a [`TimeZone`] when the time zone
+/// database recognizes the name, or the verbatim wire string when it does not.
 ///
 /// VoIP.ms's `getTimezones` reference catalog still lists a handful of legacy
 /// names the IANA database has since dropped (`Asia/Beijing`,
@@ -654,27 +635,36 @@ impl Serialize for TimezoneOffset {
 /// preserving them beats failing the whole response. Parsing never fails --
 /// an unrecognized name lands in [`TimezoneName::Unrecognized`] and
 /// round-trips unchanged.
+///
+/// The database is the system's where there is one, so which legacy names are
+/// recognized depends on the system's copy. A name is recognized only in the
+/// spelling the database gives it: the lookup ignores letter case, and a name
+/// it matches in another case is kept as [`TimezoneName::Unrecognized`], so
+/// [`TimezoneName::name`] always answers what VoIP.ms sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimezoneName {
-    /// A zone the bundled IANA database recognizes.
-    Known(chrono_tz::Tz),
+    /// A zone the time zone database recognizes. Its IANA name is the one
+    /// VoIP.ms sent.
+    Known(TimeZone),
     /// A name it does not recognize, preserved verbatim.
     Unrecognized(String),
 }
 
 impl TimezoneName {
     /// The recognized zone, or `None` for a legacy name.
-    pub fn tz(&self) -> Option<chrono_tz::Tz> {
+    pub fn tz(&self) -> Option<&TimeZone> {
         match self {
-            TimezoneName::Known(tz) => Some(*tz),
+            TimezoneName::Known(tz) => Some(tz),
             TimezoneName::Unrecognized(_) => None,
         }
     }
 
-    /// The zone name as VoIP.ms spells it.
+    /// The zone name as VoIP.ms spells it. A [`TimezoneName::Known`] built by
+    /// hand from a zone with no IANA name (a fixed offset) answers
+    /// `Etc/Unknown`, jiff's name for a zone it cannot name.
     pub fn name(&self) -> &str {
         match self {
-            TimezoneName::Known(tz) => tz.name(),
+            TimezoneName::Known(tz) => tz.iana_name().unwrap_or("Etc/Unknown"),
             TimezoneName::Unrecognized(s) => s,
         }
     }
@@ -690,15 +680,10 @@ impl FromStr for TimezoneName {
     type Err = std::convert::Infallible;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(s.parse::<chrono_tz::Tz>()
-            .map(TimezoneName::Known)
-            .unwrap_or_else(|_| TimezoneName::Unrecognized(s.to_string())))
-    }
-}
-
-impl From<chrono_tz::Tz> for TimezoneName {
-    fn from(tz: chrono_tz::Tz) -> Self {
-        TimezoneName::Known(tz)
+        Ok(match TimeZone::get(s) {
+            Ok(tz) if tz.iana_name() == Some(s) => TimezoneName::Known(tz),
+            _ => TimezoneName::Unrecognized(s.to_string()),
+        })
     }
 }
 
@@ -811,50 +796,50 @@ impl<T: fmt::Display> fmt::Display for Reported<T> {
 /// forward), since either offset would be a guess.
 ///
 /// Two values are equal only when they report the same wall clock with the same
-/// offset. `DateTime`'s own equality compares instants alone, so
-/// `18:47:40-04:00` and `22:47:40+00:00` would otherwise compare equal while
-/// reporting different wall clocks.
+/// offset: `18:47:40-04:00` and `22:47:40+00:00` name one instant but report
+/// different wall clocks.
 ///
 /// [`Display`](std::fmt::Display) renders the wire spelling, with the offset
 /// appended for a zoned value (`2026-09-22 18:47:40-04:00`). A named-zone field
 /// reads either form back as the same value. The offset is written to the
 /// minute, which is all the wire carries.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WallClock {
     /// The instant, with the UTC offset in force in the zone at that moment.
-    Zoned(DateTime<FixedOffset>),
+    Zoned { at: Timestamp, offset: Offset },
     /// The wall clock in the zone it was rendered in, with no offset.
-    Bare(NaiveDateTime),
+    Bare(DateTime),
 }
-
-impl PartialEq for WallClock {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (WallClock::Zoned(a), WallClock::Zoned(b)) => a == b && a.offset() == b.offset(),
-            (WallClock::Bare(a), WallClock::Bare(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for WallClock {}
 
 impl WallClock {
     /// The wall clock in the value's zone: the zone a zoned value was resolved
     /// in, or the one a bare value was rendered in. For a record-listing
     /// timestamp that is [`SERVER_ZONE`] either way, not the shifted wall clock
     /// VoIP.ms reported.
-    pub fn local(&self) -> NaiveDateTime {
+    pub fn local(&self) -> DateTime {
         match self {
-            WallClock::Zoned(at) => at.naive_local(),
+            WallClock::Zoned { at, offset } => offset.to_datetime(*at),
             WallClock::Bare(at) => *at,
         }
     }
 
     /// The instant, or `None` for a wall clock no offset was attached to.
-    pub fn zoned(&self) -> Option<DateTime<FixedOffset>> {
+    pub fn instant(&self) -> Option<Timestamp> {
         match self {
-            WallClock::Zoned(at) => Some(*at),
+            WallClock::Zoned { at, .. } => Some(*at),
+            WallClock::Bare(_) => None,
+        }
+    }
+
+    /// The instant at its offset, or `None` for a wall clock no offset was
+    /// attached to.
+    ///
+    /// Its time zone is that fixed offset, not the named zone, which the wire
+    /// does not carry. Arithmetic across a DST change needs the named zone
+    /// first, through [`ZonedDateTime::with_time_zone`].
+    pub fn zoned(&self) -> Option<ZonedDateTime> {
+        match self {
+            WallClock::Zoned { at, offset } => Some(at.to_zoned_datetime(TimeZone::fixed(*offset))),
             WallClock::Bare(_) => None,
         }
     }
@@ -863,14 +848,10 @@ impl WallClock {
 impl fmt::Display for WallClock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            WallClock::Zoned(at) => write!(
-                f,
-                "{}",
-                at.format(crate::responses::OFFSET_DATETIME_WIRE_FORMAT)
-            ),
-            WallClock::Bare(at) => {
-                write!(f, "{}", at.format(crate::responses::DATETIME_WIRE_FORMAT))
+            WallClock::Zoned { at, offset } => {
+                crate::responses::write_wire_offset_datetime(f, *at, *offset)
             }
+            WallClock::Bare(at) => crate::responses::write_wire_datetime(f, *at),
         }
     }
 }
@@ -881,7 +862,7 @@ impl fmt::Display for WallClock {
 /// Most rows name a point in time. The report also ends with a synthesized row
 /// per usage-metered charge, totaling it over the range the call asked for, and
 /// that row puts the range itself in the same field
-/// (`2026-08-01 to 2026-08-31`), which no single [`chrono`] type holds. Such a
+/// (`2026-08-01 to 2026-08-31`), which no single [`jiff`] type holds. Such a
 /// row has no transaction to name and reports `uniqueid` as the literal `n/a`.
 /// Parsing never fails: a form no variant covers lands in
 /// [`TransactionDate::Unrecognized`] and round-trips unchanged, so one
@@ -889,19 +870,19 @@ impl fmt::Display for WallClock {
 ///
 /// [`Display`](std::fmt::Display) renders every variant in the canonical wire
 /// spelling, which is what VoIP.ms sends but not always the bytes that arrived:
-/// parsing trims, [`chrono`] accepts unpadded components it renders padded, and
-/// a window bounded by timestamps keeps only the days. Only
+/// parsing trims, accepts unpadded components it renders padded, and keeps
+/// only the days of a window bounded by timestamps. Only
 /// [`TransactionDate::Unrecognized`] holds the value as received, trimmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransactionDate {
     /// The instant the row posted (wire: `2016-06-03 00:03:46`).
-    At(NaiveDateTime),
+    At(DateTime),
     /// The day the row posted, with no time of day (wire: `2010-10-29`). Kept
     /// distinct from [`TransactionDate::At`] rather than read as midnight,
     /// which would invent a time of day and render it back with one.
-    On(NaiveDate),
+    On(Date),
     /// The window an aggregate row summarizes (wire: `<from> to <to>`).
-    Period { from: NaiveDate, to: NaiveDate },
+    Period { from: Date, to: Date },
     /// A form no other variant covers, preserved verbatim.
     Unrecognized(String),
 }
@@ -912,18 +893,15 @@ const PERIOD_SEPARATOR: &str = " to ";
 /// One bound of a [`TransactionDate::Period`]. A bound may arrive as a bare
 /// date or as a timestamp; only the day bounds the window, so a timestamp
 /// contributes its date and the time of day is dropped.
-fn period_bound(s: &str) -> Option<NaiveDate> {
+fn period_bound(s: &str) -> Option<Date> {
     let trimmed = s.trim();
-    trimmed.parse::<NaiveDate>().ok().or_else(|| {
-        NaiveDateTime::parse_from_str(trimmed, crate::responses::DATETIME_WIRE_FORMAT)
-            .ok()
-            .map(|at| at.date())
-    })
+    crate::responses::parse_wire_date(trimmed)
+        .or_else(|| crate::responses::parse_wire_datetime(trimmed).map(|at| at.date()))
 }
 
 impl TransactionDate {
     /// The instant, or `None` unless the row reported one to the second.
-    pub fn at(&self) -> Option<NaiveDateTime> {
+    pub fn at(&self) -> Option<DateTime> {
         match self {
             TransactionDate::At(at) => Some(*at),
             _ => None,
@@ -933,7 +911,7 @@ impl TransactionDate {
     /// The calendar day the row posted, whether it named a time of day or not.
     /// `None` for a span, which covers many days, and for an unrecognized
     /// value.
-    pub fn date(&self) -> Option<NaiveDate> {
+    pub fn date(&self) -> Option<Date> {
         match self {
             TransactionDate::At(at) => Some(at.date()),
             TransactionDate::On(on) => Some(*on),
@@ -942,7 +920,7 @@ impl TransactionDate {
     }
 
     /// The span as `(from, to)`, or `None` when the row names a point in time.
-    pub fn period(&self) -> Option<(NaiveDate, NaiveDate)> {
+    pub fn period(&self) -> Option<(Date, Date)> {
         match self {
             TransactionDate::Period { from, to } => Some((*from, *to)),
             _ => None,
@@ -953,9 +931,7 @@ impl TransactionDate {
 impl fmt::Display for TransactionDate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TransactionDate::At(at) => {
-                write!(f, "{}", at.format(crate::responses::DATETIME_WIRE_FORMAT))
-            }
+            TransactionDate::At(at) => crate::responses::write_wire_datetime(f, *at),
             TransactionDate::On(on) => write!(f, "{on}"),
             TransactionDate::Period { from, to } => write!(f, "{from}{PERIOD_SEPARATOR}{to}"),
             TransactionDate::Unrecognized(s) => f.write_str(s),
@@ -977,13 +953,13 @@ impl FromStr for TransactionDate {
             });
         }
 
-        if let Ok(at) = NaiveDateTime::parse_from_str(s, crate::responses::DATETIME_WIRE_FORMAT) {
+        if let Some(at) = crate::responses::parse_wire_datetime(s) {
             return Ok(TransactionDate::At(at));
         }
 
-        Ok(match s.parse::<NaiveDate>() {
-            Ok(on) => TransactionDate::On(on),
-            Err(_) => TransactionDate::Unrecognized(s.to_string()),
+        Ok(match crate::responses::parse_wire_date(s) {
+            Some(on) => TransactionDate::On(on),
+            None => TransactionDate::Unrecognized(s.to_string()),
         })
     }
 }
@@ -1108,6 +1084,7 @@ impl std::error::Error for VirtualDidDigitsError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::responses::at_offset;
 
     #[test]
     fn virtual_did_digits_keep_leading_zeros() {
@@ -1349,8 +1326,8 @@ mod tests {
         // `for_window` computes Kolkata in July as 5.5 + 4 - 5 = 4.50, and a
         // log line should show what went out, not a tidier spelling of it.
         let kolkata = TimezoneOffset::for_window(
-            chrono_tz::Asia::Kolkata,
-            chrono::NaiveDate::from_ymd_opt(2026, 7, 15).unwrap(),
+            &jiff::tz::TimeZone::get("Asia/Kolkata").unwrap(),
+            jiff::civil::date(2026, 7, 15),
         )
         .unwrap();
         assert_eq!(kolkata.to_string(), "4.50");
@@ -1362,26 +1339,25 @@ mod tests {
 
     #[test]
     fn timezone_offset_at_resolves_dst() {
-        use chrono::NaiveDate;
-        let jan = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
-        let jul = NaiveDate::from_ymd_opt(2026, 7, 15).unwrap();
+        let jan = jiff::civil::date(2026, 1, 15);
+        let jul = jiff::civil::date(2026, 7, 15);
         // America/New_York: EST (-5) in winter, EDT (-4) in summer.
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::America::New_York, jan).unwrap(),
+            TimezoneOffset::at(&jiff::tz::TimeZone::get("America/New_York").unwrap(), jan).unwrap(),
             TimezoneOffset::new(-5).unwrap()
         );
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::America::New_York, jul).unwrap(),
+            TimezoneOffset::at(&jiff::tz::TimeZone::get("America/New_York").unwrap(), jul).unwrap(),
             TimezoneOffset::new(-4).unwrap()
         );
         // Arizona does not observe DST: -7 year-round.
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::America::Phoenix, jul).unwrap(),
+            TimezoneOffset::at(&jiff::tz::TimeZone::get("America/Phoenix").unwrap(), jul).unwrap(),
             TimezoneOffset::new(-7).unwrap()
         );
         // UTC is 0.
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::UTC, jan).unwrap(),
+            TimezoneOffset::at(&jiff::tz::TimeZone::UTC, jan).unwrap(),
             TimezoneOffset::new(0).unwrap()
         );
     }
@@ -1389,8 +1365,14 @@ mod tests {
     #[test]
     fn timezone_name_parses_known_and_preserves_legacy() {
         let known: TimezoneName = "America/New_York".parse().unwrap();
-        assert_eq!(known, TimezoneName::Known(chrono_tz::America::New_York));
-        assert_eq!(known.tz(), Some(chrono_tz::America::New_York));
+        assert_eq!(
+            known,
+            TimezoneName::Known(jiff::tz::TimeZone::get("America/New_York").unwrap())
+        );
+        assert_eq!(
+            known.tz(),
+            Some(&jiff::tz::TimeZone::get("America/New_York").unwrap())
+        );
         assert_eq!(known.name(), "America/New_York");
 
         // voip.ms's catalog still lists zone names the IANA database dropped;
@@ -1400,6 +1382,16 @@ mod tests {
         assert_eq!(legacy.tz(), None);
         assert_eq!(legacy.name(), "Asia/Beijing");
         assert_eq!(legacy.to_string(), "Asia/Beijing");
+    }
+
+    /// The database finds a zone whatever the letter case, and would then
+    /// report the name in its own case rather than as VoIP.ms sent it.
+    #[test]
+    fn timezone_name_keeps_a_name_in_another_case_verbatim() {
+        assert!(TimeZone::get("america/new_york").is_ok());
+        let name: TimezoneName = "america/new_york".parse().unwrap();
+        assert_eq!(name, TimezoneName::Unrecognized("america/new_york".into()));
+        assert_eq!(name.name(), "america/new_york");
     }
 
     /// Nothing writes a zone name -- only `getTimezones` and `getVoicemails`
@@ -1432,25 +1424,22 @@ mod tests {
 
     #[test]
     fn transaction_date_separates_a_point_in_time_from_a_span() {
-        let day = NaiveDate::from_ymd_opt(2016, 6, 3).unwrap();
+        let day = jiff::civil::date(2016, 6, 3);
         let Ok(at) = "2016-06-03 00:03:46".parse::<TransactionDate>();
-        assert_eq!(at.at(), Some(day.and_hms_opt(0, 3, 46).unwrap()));
+        assert_eq!(at.at(), Some(day.at(0, 3, 46, 0)));
         assert_eq!(at.date(), Some(day));
         assert_eq!(at.period(), None);
 
         // A date-only row has a day but no instant.
         let Ok(on) = "2010-10-29".parse::<TransactionDate>();
         assert_eq!(on.at(), None);
-        assert_eq!(on.date(), NaiveDate::from_ymd_opt(2010, 10, 29));
+        assert_eq!(on.date(), Some(jiff::civil::date(2010, 10, 29)));
         assert_eq!(on.period(), None);
 
         let Ok(period) = "2026-08-01 to 2026-09-01".parse::<TransactionDate>();
         assert_eq!(
             period.period(),
-            Some((
-                NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()
-            ))
+            Some((jiff::civil::date(2026, 8, 1), jiff::civil::date(2026, 9, 1)))
         );
         assert_eq!(period.at(), None);
         assert_eq!(period.date(), None);
@@ -1482,8 +1471,8 @@ mod tests {
         assert_eq!(
             parsed.period(),
             Some((
-                NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 8, 31).unwrap()
+                jiff::civil::date(2026, 8, 1),
+                jiff::civil::date(2026, 8, 31)
             ))
         );
     }
@@ -1512,7 +1501,7 @@ mod tests {
         let from = |v: serde_json::Value| serde_json::from_value::<TransactionDate>(v).unwrap();
         assert_eq!(
             from(serde_json::json!(" 2010-10-29 ")),
-            TransactionDate::On(NaiveDate::from_ymd_opt(2010, 10, 29).unwrap())
+            TransactionDate::On(jiff::civil::date(2010, 10, 29))
         );
         assert_eq!(
             from(serde_json::json!(0)),
@@ -1526,7 +1515,7 @@ mod tests {
 
     #[test]
     fn reported_reads_both_variants_through_every_accessor() {
-        let day = NaiveDate::from_ymd_opt(2026, 10, 8).unwrap();
+        let day = jiff::civil::date(2026, 10, 8);
         let parsed = Reported::Parsed(day);
         assert_eq!(parsed.value(), Some(&day));
         assert_eq!(parsed.get(), Some(day));
@@ -1534,7 +1523,7 @@ mod tests {
         assert_eq!(parsed.clone().into_value(), Some(day));
         assert_eq!(parsed.to_string(), "2026-10-08");
 
-        let unreadable: Reported<NaiveDate> = Reported::Unreadable("08/10/2026".to_string());
+        let unreadable: Reported<Date> = Reported::Unreadable("08/10/2026".to_string());
         assert_eq!(unreadable.value(), None);
         assert_eq!(unreadable.get(), None);
         assert_eq!(unreadable.unreadable(), Some("08/10/2026"));
@@ -1557,22 +1546,15 @@ mod tests {
             date: Option<Reported<WallClock>>,
         }
 
-        let wall = NaiveDate::from_ymd_opt(2026, 9, 22)
-            .unwrap()
-            .and_hms_opt(18, 47, 40)
-            .unwrap();
+        let wall = jiff::civil::date(2026, 9, 22).at(18, 47, 40, 0);
         for (value, rendered) in [
             (WallClock::Bare(wall), "2026-09-22 18:47:40"),
             (
-                WallClock::Zoned(
-                    DateTime::parse_from_rfc3339("2026-09-22T18:47:40-04:00").unwrap(),
-                ),
+                at_offset("2026-09-22T18:47:40-04:00"),
                 "2026-09-22 18:47:40-04:00",
             ),
             (
-                WallClock::Zoned(
-                    DateTime::parse_from_rfc3339("2026-09-22T18:47:40+05:30").unwrap(),
-                ),
+                at_offset("2026-09-22T18:47:40+05:30"),
                 "2026-09-22 18:47:40+05:30",
             ),
         ] {
@@ -1584,7 +1566,7 @@ mod tests {
 
     #[test]
     fn zoned_wall_clocks_are_equal_only_with_the_same_offset() {
-        let at = |s: &str| WallClock::Zoned(DateTime::parse_from_rfc3339(s).unwrap());
+        let at = |s: &str| at_offset(s);
         // The same instant, reported as two different wall clocks.
         assert_ne!(
             at("2026-09-22T18:47:40-04:00"),
@@ -1596,27 +1578,27 @@ mod tests {
         );
         assert_ne!(
             at("2026-09-22T18:47:40-04:00"),
-            WallClock::Bare(
-                NaiveDate::from_ymd_opt(2026, 9, 22)
-                    .unwrap()
-                    .and_hms_opt(18, 47, 40)
-                    .unwrap()
-            )
+            WallClock::Bare(jiff::civil::date(2026, 9, 22).at(18, 47, 40, 0))
         );
     }
 
     #[test]
     fn wall_clock_reports_its_local_time_either_way() {
-        let wall = NaiveDate::from_ymd_opt(2026, 9, 22)
-            .unwrap()
-            .and_hms_opt(18, 47, 40)
-            .unwrap();
-        let at = DateTime::parse_from_rfc3339("2026-09-22T18:47:40-04:00").unwrap();
+        let wall = jiff::civil::date(2026, 9, 22).at(18, 47, 40, 0);
+        let at = at_offset("2026-09-22T18:47:40-04:00");
 
-        assert_eq!(WallClock::Zoned(at).local(), wall);
-        assert_eq!(WallClock::Zoned(at).zoned(), Some(at));
+        assert_eq!(at.local(), wall);
+        assert_eq!(
+            at.zoned().map(|z| z.to_string()),
+            Some("2026-09-22T18:47:40-04:00[-04:00]".to_string())
+        );
+        assert_eq!(
+            at.instant(),
+            Some("2026-09-22T22:47:40Z".parse::<Timestamp>().unwrap())
+        );
         assert_eq!(WallClock::Bare(wall).local(), wall);
         assert_eq!(WallClock::Bare(wall).zoned(), None);
+        assert_eq!(WallClock::Bare(wall).instant(), None);
     }
 
     /// The number is the zone's offset minus Eastern's, less five, so it
@@ -1624,44 +1606,56 @@ mod tests {
     /// it.
     #[test]
     fn timezone_offset_for_window_compensates_for_eastern_dst() {
-        use chrono::NaiveDate;
-
-        let jan = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
-        let jul = NaiveDate::from_ymd_opt(2026, 7, 15).unwrap();
-        let n = |tz, date| TimezoneOffset::for_window(tz, date).map(|o| o.hours());
+        let jan = jiff::civil::date(2026, 1, 15);
+        let jul = jiff::civil::date(2026, 7, 15);
+        let n = |tz: &TimeZone, date| TimezoneOffset::for_window(tz, date).map(|o| o.hours());
         let hours = |s: &str| Ok(Decimal::from_str_exact(s).unwrap());
 
-        assert_eq!(n(chrono_tz::UTC, jan), hours("0"));
-        assert_eq!(n(chrono_tz::UTC, jul), hours("-1"));
+        assert_eq!(n(&jiff::tz::TimeZone::UTC, jan), hours("0"));
+        assert_eq!(n(&jiff::tz::TimeZone::UTC, jul), hours("-1"));
         // Eastern itself shifts by nothing all year.
-        assert_eq!(n(SERVER_ZONE, jan), hours("-5"));
-        assert_eq!(n(SERVER_ZONE, jul), hours("-5"));
-        assert_eq!(n(chrono_tz::America::Vancouver, jul), hours("-8"));
-        // A zone with no DST of its own moves by one when Eastern does.
-        assert_eq!(n(chrono_tz::Asia::Kolkata, jan), hours("5.5"));
-        assert_eq!(n(chrono_tz::Asia::Kolkata, jul), hours("4.5"));
-        // +14 fits only while Eastern is on DST.
-        assert_eq!(n(chrono_tz::Pacific::Kiritimati, jul), hours("13"));
+        assert_eq!(n(&SERVER_ZONE, jan), hours("-5"));
+        assert_eq!(n(&SERVER_ZONE, jul), hours("-5"));
         assert_eq!(
-            n(chrono_tz::Pacific::Kiritimati, jan),
+            n(&jiff::tz::TimeZone::get("America/Vancouver").unwrap(), jul),
+            hours("-8")
+        );
+        // A zone with no DST of its own moves by one when Eastern does.
+        assert_eq!(
+            n(&jiff::tz::TimeZone::get("Asia/Kolkata").unwrap(), jan),
+            hours("5.5")
+        );
+        assert_eq!(
+            n(&jiff::tz::TimeZone::get("Asia/Kolkata").unwrap(), jul),
+            hours("4.5")
+        );
+        // +14 fits only while Eastern is on DST.
+        assert_eq!(
+            n(&jiff::tz::TimeZone::get("Pacific/Kiritimati").unwrap(), jul),
+            hours("13")
+        );
+        assert_eq!(
+            n(&jiff::tz::TimeZone::get("Pacific/Kiritimati").unwrap(), jan),
             Err(TimezoneOffsetError::OutOfRange(Decimal::from(14)))
         );
         // UTC-12 is refused during Eastern DST, where its days need -13, rather
         // than sent as -12 and matched an hour off; outside DST it fits.
         assert_eq!(
-            n(chrono_tz::Etc::GMTPlus12, jul),
+            n(&jiff::tz::TimeZone::get("Etc/GMT+12").unwrap(), jul),
             Err(TimezoneOffsetError::OutOfRange(Decimal::from(-13)))
         );
-        assert_eq!(n(chrono_tz::Etc::GMTPlus12, jan), hours("-12"));
+        assert_eq!(
+            n(&jiff::tz::TimeZone::get("Etc/GMT+12").unwrap(), jan),
+            hours("-12")
+        );
     }
 
     #[test]
     fn timezone_offset_for_query_resolves_at_the_start_date_then_the_end_date() {
-        use chrono::NaiveDate;
-
-        let jan = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
-        let jul = NaiveDate::from_ymd_opt(2026, 7, 15).unwrap();
-        let vancouver = Some(chrono_tz::America::Vancouver);
+        let jan = jiff::civil::date(2026, 1, 15);
+        let jul = jiff::civil::date(2026, 7, 15);
+        let vancouver = TimeZone::get("America/Vancouver").unwrap();
+        let vancouver = Some(&vancouver);
         let hours = |n: i64| TimezoneOffset::new(Decimal::from(n));
 
         // No zone means UTC days, whose number is `0` in January and `-1` in
@@ -1690,7 +1684,11 @@ mod tests {
         // January needs 14 and is refused; July's 13 would fit, so this also
         // shows `to` is not tried.
         assert_eq!(
-            TimezoneOffset::for_query(Some(chrono_tz::Pacific::Kiritimati), Some(jan), Some(jul)),
+            TimezoneOffset::for_query(
+                Some(&jiff::tz::TimeZone::get("Pacific/Kiritimati").unwrap()),
+                Some(jan),
+                Some(jul)
+            ),
             Err(TimezoneOffsetError::OutOfRange(Decimal::from(14)))
         );
     }
@@ -1709,16 +1707,15 @@ mod tests {
 
     #[test]
     fn timezone_offset_at_handles_sub_hour_and_out_of_range() {
-        use chrono::NaiveDate;
-        let day = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+        let day = jiff::civil::date(2026, 1, 15);
         // India is UTC+5:30 -- a fractional offset survives.
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::Asia::Kolkata, day).unwrap(),
+            TimezoneOffset::at(&jiff::tz::TimeZone::get("Asia/Kolkata").unwrap(), day).unwrap(),
             TimezoneOffset::new(Decimal::from_str_exact("5.5").unwrap()).unwrap()
         );
         // Kiritimati is UTC+14, outside voip.ms's -12..=13 range.
         assert_eq!(
-            TimezoneOffset::at(chrono_tz::Pacific::Kiritimati, day),
+            TimezoneOffset::at(&jiff::tz::TimeZone::get("Pacific/Kiritimati").unwrap(), day),
             Err(TimezoneOffsetError::OutOfRange(Decimal::from(14)))
         );
     }

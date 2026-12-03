@@ -39,10 +39,19 @@ use the platform's native TLS stack instead:
 voip-ms = { version = "0.25", default-features = false, features = ["native-tls"] }
 ```
 
-`chrono`, `chrono_tz`, `reqwest`, `rust_decimal`, `serde`, and `serde_json`
-appear in this crate's public API and are re-exported from its root, so you can
-name their types without adding an independently-versioned dependency of your
-own.
+`jiff`, `reqwest`, `rust_decimal`, `serde`, and `serde_json` appear in this
+crate's public API and are re-exported from its root, so you can name their
+types without adding an independently-versioned dependency of your own.
+
+Time zones are looked up in the system's time zone database. The default
+`tzdb-bundle` feature bundles a copy of it for a system that has none, such as
+a container image without `/usr/share/zoneinfo`; the system's copy is used
+wherever one exists. Turning default features off turns the bundle off too, so
+list it again if you need it:
+
+```toml
+voip-ms = { version = "0.25", default-features = false, features = ["native-tls", "tzdb-bundle"] }
+```
 
 ## Authentication
 
