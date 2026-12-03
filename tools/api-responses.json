@@ -10605,7 +10605,7 @@
       "protocol": "Code for a specific Protocol (Example: 3)"
     },
     "getRegistrationStatus": {
-      "account": "Specific Account (Example: '100001_VoIP') (required)"
+      "account": "Specific Account (Example: '100001_VoIP')"
     },
     "getReportEstimatedHoldTime": {
       "type": "Code for a specific 'ReportEstimatedHoldTime' Type (Example: 'yes')"
@@ -11343,7 +11343,7 @@
       "recording": "Recording for the Call Hunting (values from getRecordings) (required)",
       "language": "Language for the Call Hunting (values from getLanguages) (required)",
       "order": "The members will be called in follow or random order (values follow or random) (required)",
-      "members": "The list of members assigned to the call hunting (required)",
+      "members": "The list of members assigned to the call hunting (up to 25 members) (required)",
       "ring_time": "The Maximum amount of time the call will ring the member (required)",
       "press": "This option confirm if the member will take the call by pressing 1 (required)"
     },
@@ -11474,7 +11474,7 @@
     "setRingGroup": {
       "ring_group": "ID for a specific Ring Group (Example: 4768 / Leave empty to create a new one)",
       "name": "Name for the Ring Group (required)",
-      "members": "Members for the Ring Group (Example: 'account:100001;fwd:16006') (required)",
+      "members": "Members for the Ring Group (Example: 'account:100001;fwd:16006'). Up to 16 SIP, IAX2 or SIP URI members and up to 9 call forwarding entries (required)",
       "voicemail": "Voicemail for the Ring Group (Values from getVoicemails) (required)",
       "caller_announcement": "Recording Code (Values from getRecordings)",
       "music_on_hold": "Music on Hold Code (Values from getMusicOnHold)",
@@ -12134,5 +12134,5 @@
     "sendVoicemailEmail": "- Send a Voicemail Message File to an Email Address.",
     "setVoicemail": "- Updates the information from a specific Voicemail."
   },
-  "digest": "a9a2b925a4267182"
+  "digest": "906afc76b064564d"
 }

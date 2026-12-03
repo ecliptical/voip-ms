@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: `ApiStatus` has a new variant from the 2026-12-03 docs
+  refresh, `AccountNotSupported` (`account_not_supported`, "This account
+  cannot sign in to the customer portal. Please contact support."). The code
+  used to arrive as `ApiStatus::Unknown`. A `match` on `ApiStatus` with no
+  wildcard arm must add it.
+- **Breaking**: `GetRegistrationStatusParams::new` is gone, because the docs
+  no longer mark `account` as required. Build the struct directly instead:
+  `GetRegistrationStatusParams { account: Some(..) }`. Leaving `account` out
+  is accepted: observed on 2026-12-03, the call answers `success` with the
+  same fields the main account gives, while an empty, unknown or foreign
+  account answers `invalid_account`.
+- The doc comments on `SetCallHuntingParams::members` and
+  `SetRingGroupParams::members` give the limits the docs now state: up to 25
+  call hunting members, and up to 16 SIP, IAX2 or SIP URI members plus up to
+  9 call forwarding entries in a ring group.
+
 ## [0.25.0] - 2026-12-01
 
 ### Changed
