@@ -238,14 +238,14 @@ impl Client {
     /// ```no_run
     /// # async fn example(client: &voip_ms::Client, method: &str) -> Result<(), Box<dyn std::error::Error>> {
     /// use voip_ms::{
-    ///     TimezoneOffset, attach_offset, attach_zone, chrono::NaiveDate, chrono_tz::Tz,
+    ///     TimezoneOffset, attach_offset, attach_zone, jiff::civil::date, jiff::tz::TimeZone,
     ///     offset_timestamps, serde_json::json, zone_timestamps,
     /// };
     ///
-    /// let from = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-    /// let to = NaiveDate::from_ymd_opt(2026, 9, 16).unwrap();
-    /// let timezone =
-    ///     TimezoneOffset::for_query(Some(Tz::America__Vancouver), Some(from), Some(to))?;
+    /// let from = date(2026, 9, 1);
+    /// let to = date(2026, 9, 16);
+    /// let vancouver = TimeZone::get("America/Vancouver")?;
+    /// let timezone = TimezoneOffset::for_query(Some(&vancouver), Some(from), Some(to))?;
     /// let mut envelope = client
     ///     .call_raw(
     ///         method,
@@ -258,7 +258,7 @@ impl Client {
     ///     // `None` for a mailbox's zone, which the caller reads from
     ///     // `getVoicemails`.
     ///     if let Some(zone) = zoned.zone.zone() {
-    ///         attach_zone(&mut envelope, zone, zoned.paths);
+    ///         attach_zone(&mut envelope, &zone, zoned.paths);
     ///     }
     /// }
     /// # Ok(())
@@ -412,7 +412,7 @@ impl Client {
         &self,
         method: &str,
         params: &P,
-        zone: chrono_tz::Tz,
+        zone: &jiff::tz::TimeZone,
         timestamps: &[&str],
     ) -> Result<T>
     where
@@ -523,15 +523,12 @@ impl Client {
 /// assert_eq!(body["cdr"][1]["date"], "2026-11-01 01:30:00 America/Toronto");
 /// ```
 pub fn attach_offset(body: &mut Value, timezone: crate::TimezoneOffset, timestamps: &[&str]) {
-    let shift = chrono::TimeDelta::seconds(timezone.shift_seconds());
+    let shift = jiff::SignedDuration::from_secs(timezone.shift_seconds());
     qualify_timestamps(body, timestamps, |wall| {
-        let local = parse_wall(wall)?.checked_sub_signed(shift)?;
-        Some(
-            match crate::responses::resolve_in(crate::SERVER_ZONE, local) {
-                Some(at) => Qualified::At(at),
-                None => Qualified::InZone(local, crate::SERVER_ZONE),
-            },
-        )
+        let local = crate::responses::parse_wire_datetime(wall)?
+            .checked_sub(shift)
+            .ok()?;
+        qualify_in(&crate::SERVER_ZONE, local)
     });
 }
 
@@ -560,39 +557,43 @@ pub fn attach_offset(body: &mut Value, timezone: crate::TimezoneOffset, timestam
 /// not a `YYYY-MM-DD HH:MM:SS` wall clock.
 ///
 /// ```
-/// use voip_ms::{attach_zone, chrono_tz::America::Toronto, serde_json::json};
+/// use voip_ms::{attach_zone, jiff::tz::TimeZone, serde_json::json};
 ///
 /// let mut body = json!({ "messages": [
 ///     { "date": "2026-09-22 18:47:40" },
 ///     { "date": "2026-11-01 01:30:00" },
 /// ] });
-/// attach_zone(&mut body, Toronto, &["/messages/*/date"]);
+/// let toronto = TimeZone::get("America/Toronto")?;
+/// attach_zone(&mut body, &toronto, &["/messages/*/date"]);
 /// assert_eq!(body["messages"][0]["date"], "2026-09-22 18:47:40-04:00");
 /// // 01:30 happens twice in Toronto that night.
 /// assert_eq!(body["messages"][1]["date"], "2026-11-01 01:30:00 America/Toronto");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn attach_zone(body: &mut Value, zone: chrono_tz::Tz, timestamps: &[&str]) {
+pub fn attach_zone(body: &mut Value, zone: &jiff::tz::TimeZone, timestamps: &[&str]) {
     qualify_timestamps(body, timestamps, |wall| {
-        let local = parse_wall(wall)?;
-        Some(match crate::responses::resolve_in(zone, local) {
-            Some(at) => Qualified::At(at),
-            None => Qualified::InZone(local, zone),
-        })
+        let local = crate::responses::parse_wire_datetime(wall)?;
+        qualify_in(zone, local)
     });
 }
 
 /// What the qualification walk writes in place of a bare wall clock.
-enum Qualified {
+enum Qualified<'z> {
     /// An instant, written with its offset.
-    At(chrono::DateTime<chrono::FixedOffset>),
+    At(jiff::Timestamp, jiff::tz::Offset),
     /// A wall clock with no single offset in the zone, written followed by the
-    /// zone's name.
-    InZone(chrono::NaiveDateTime, chrono_tz::Tz),
+    /// zone's IANA name.
+    InZone(jiff::civil::DateTime, &'z str),
 }
 
-/// A trimmed `YYYY-MM-DD HH:MM:SS` wall clock.
-fn parse_wall(wall: &str) -> Option<chrono::NaiveDateTime> {
-    chrono::NaiveDateTime::parse_from_str(wall, crate::responses::DATETIME_WIRE_FORMAT).ok()
+/// `local` resolved in `zone`, or kept with the zone's name when it has no
+/// single offset there. `None`, leaving the value as it arrived, when it has
+/// no single offset and `zone` has no IANA name to write (a POSIX rule).
+fn qualify_in(zone: &jiff::tz::TimeZone, local: jiff::civil::DateTime) -> Option<Qualified<'_>> {
+    match crate::responses::resolve_in(zone, local) {
+        Some((at, offset)) => Some(Qualified::At(at, offset)),
+        None => Some(Qualified::InZone(local, zone.iana_name()?)),
+    }
 }
 
 /// Rewrite every string `timestamps` reaches in `body` that holds a wall clock
@@ -601,10 +602,10 @@ fn parse_wall(wall: &str) -> Option<chrono::NaiveDateTime> {
 ///
 /// `qualify` is handed the trimmed value, and a value it answers `None` for is
 /// left exactly as it arrived.
-fn qualify_timestamps(
+fn qualify_timestamps<'z>(
     body: &mut Value,
     timestamps: &[&str],
-    mut qualify: impl FnMut(&str) -> Option<Qualified>,
+    mut qualify: impl FnMut(&str) -> Option<Qualified<'z>>,
 ) {
     for path in timestamps {
         qualify_at(body, path.trim_start_matches('/'), &mut qualify);
@@ -612,9 +613,9 @@ fn qualify_timestamps(
 }
 
 /// Walk one [`attach_offset`] path, qualifying the string it lands on.
-fn qualify_at<F>(value: &mut Value, path: &str, qualify: &mut F)
+fn qualify_at<'z, F>(value: &mut Value, path: &str, qualify: &mut F)
 where
-    F: FnMut(&str) -> Option<Qualified>,
+    F: FnMut(&str) -> Option<Qualified<'z>>,
 {
     use std::fmt::Write as _;
 
@@ -632,17 +633,11 @@ where
             s.clear();
             // Writing to a `String` cannot fail.
             let _ = match qualified {
-                Qualified::At(at) => write!(
-                    s,
-                    "{}",
-                    at.format(crate::responses::OFFSET_DATETIME_WIRE_FORMAT)
-                ),
-                Qualified::InZone(local, zone) => write!(
-                    s,
-                    "{} {}",
-                    local.format(crate::responses::DATETIME_WIRE_FORMAT),
-                    zone.name()
-                ),
+                Qualified::At(at, offset) => {
+                    crate::responses::write_wire_offset_datetime(s, at, offset)
+                }
+                Qualified::InZone(local, zone) => crate::responses::write_wire_datetime(s, local)
+                    .and_then(|()| write!(s, " {zone}")),
             };
         }
 
@@ -1068,7 +1063,11 @@ mod tests {
     /// Qualify one wall clock in `America/Toronto` and return what it became.
     fn in_toronto(wall: &str) -> Value {
         let mut body = serde_json::json!({ "messages": [{ "date": wall }] });
-        attach_zone(&mut body, chrono_tz::America::Toronto, MESSAGE_DATES);
+        attach_zone(
+            &mut body,
+            &jiff::tz::TimeZone::get("America/Toronto").unwrap(),
+            MESSAGE_DATES,
+        );
         body["messages"][0]["date"].clone()
     }
 
@@ -1153,14 +1152,18 @@ mod tests {
     #[test]
     fn attach_zone_reaches_a_bare_record() {
         let mut body = serde_json::json!({ "messages": { "date": "2026-09-22 18:47:40" } });
-        attach_zone(&mut body, chrono_tz::Pacific::Honolulu, MESSAGE_DATES);
+        attach_zone(
+            &mut body,
+            &jiff::tz::TimeZone::get("Pacific/Honolulu").unwrap(),
+            MESSAGE_DATES,
+        );
         assert_eq!(body["messages"]["date"], "2026-09-22 18:47:40-10:00");
     }
 
     #[test]
     fn attach_zone_writes_utc_as_a_zero_offset() {
         let mut body = serde_json::json!({ "messages": [{ "date": "2026-09-22 22:47:40" }] });
-        attach_zone(&mut body, chrono_tz::UTC, MESSAGE_DATES);
+        attach_zone(&mut body, &jiff::tz::TimeZone::UTC, MESSAGE_DATES);
         assert_eq!(body["messages"][0]["date"], "2026-09-22 22:47:40+00:00");
     }
 
@@ -1172,5 +1175,21 @@ mod tests {
             in_toronto("1880-01-01 12:00:00"),
             "1880-01-01 12:00:00 America/Toronto"
         );
+    }
+
+    /// A zone built from a POSIX rule has no IANA name to write after a wall
+    /// clock it repeats, so that value stays as it arrived; one it resolves
+    /// still gets its offset.
+    #[test]
+    fn attach_zone_leaves_an_ambiguous_wall_clock_in_an_unnamed_zone_alone() {
+        let eastern = jiff::tz::TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        assert_eq!(eastern.iana_name(), None);
+        let mut body = serde_json::json!({ "messages": [
+            { "date": "2026-11-01 01:30:00" },
+            { "date": "2026-09-22 18:47:40" },
+        ] });
+        attach_zone(&mut body, &eastern, MESSAGE_DATES);
+        assert_eq!(body["messages"][0]["date"], "2026-11-01 01:30:00");
+        assert_eq!(body["messages"][1]["date"], "2026-09-22 18:47:40-04:00");
     }
 }

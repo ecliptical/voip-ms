@@ -253,7 +253,7 @@ const SECONDS_FIELDS: &[&str] = &[
 
 /// The named-zone `timezone` params: IANA zone names (`America/New_York`)
 /// stored on a mailbox or selecting a `getTimezones` catalog entry. Typed
-/// `chrono_tz::Tz` per struct rather than by field name, because the same
+/// `jiff::tz::TimeZone` per struct rather than by field name, because the same
 /// field name on the CDR / SMS / MMS record-listing methods is a different
 /// contract entirely -- a number of hours -- handled by the `OFFSET_OPS`
 /// wire transform in `main.rs`. Keyed `"StructName.field"`.
@@ -264,10 +264,10 @@ pub(crate) const NAMED_ZONE_TZ_PARAM_PATHS: &[&str] = &[
 ];
 
 /// The named-zone *response* fields. Typed `voip_ms::TimezoneName` rather than
-/// `Tz`: voip.ms still reports legacy names the IANA database has dropped
+/// `TimeZone`: voip.ms still reports legacy names the IANA database has dropped
 /// (`Asia/Beijing`, `US/Pacific-New`, `Factory`, ...), so a response value
 /// must be able to carry an unrecognized name verbatim. Params stay strict
-/// `Tz` -- the crate never *sends* a name it can't resolve.
+/// `TimeZone` -- the crate never *sends* a name it can't resolve.
 pub(crate) const NAMED_ZONE_TZ_RESPONSE_PATHS: &[&str] = &[
     "GetVoicemailsResponseVoicemail.timezone",
     "GetTimezonesResponseTimezone.value",
@@ -342,11 +342,11 @@ pub(crate) fn numeric_id_override() -> FieldOverride {
     }
 }
 
-/// The [`FieldOverride`] typing a param as `chrono_tz::Tz`: the IANA name
+/// The [`FieldOverride`] typing a param as `jiff::tz::TimeZone`: the IANA name
 /// travels on the wire via `serialize_opt_tz`.
 pub(crate) fn tz_param_override() -> FieldOverride {
     FieldOverride {
-        rust_type: "chrono_tz::Tz".into(),
+        rust_type: "jiff::tz::TimeZone".into(),
         param_serializer: Some("crate::responses::serialize_opt_tz".into()),
         ..Default::default()
     }
@@ -391,7 +391,7 @@ pub(crate) fn tz_response_override() -> FieldOverride {
 /// The response fields typed `voip_ms::TransactionDate`. A
 /// `getTransactionHistory` row reports either when it posted or a span
 /// (`2026-08-01 to 2026-08-31`) in the same field, which the doc sample's lone
-/// timestamp does not show and a strict `NaiveDateTime` fails the whole
+/// timestamp does not show and a strict `jiff::civil::DateTime` fails the whole
 /// response on. Assigned per struct, since `date` elsewhere is a point in time
 /// and never a span. Keyed `"StructName.field"`.
 ///
@@ -520,10 +520,10 @@ pub(crate) const BASE64_FILE_PARAM_PATHS: &[&str] = &[
 ];
 
 /// Calendar-date fields, documented uniformly as `'YYYY-MM-DD'`
-/// (`Example: '2010-11-30'`). Typed `chrono::NaiveDate`, whose own
+/// (`Example: '2010-11-30'`). Typed `jiff::civil::Date`, whose own
 /// `Serialize` emits exactly that wire form, instead of the WSDL's
 /// `xsd:string` -- on the param side, which is the only side that writes. A
-/// response reads the same field as `voip_ms::Reported<chrono::NaiveDate>`,
+/// response reads the same field as `voip_ms::Reported<jiff::civil::Date>`,
 /// like every other response date.
 /// `reseller_nextbilling` is here so `getSubAccounts` and
 /// `setSubAccount` agree on it; the other two are the date-range filters. The
@@ -747,13 +747,13 @@ fn builtin() -> Vec<(&'static str, FieldOverride)> {
         ),
         ..Default::default()
     };
-    // NaiveDate's own Serialize emits the `%Y-%m-%d` wire form, so no
+    // jiff's `Date` Serialize emits the `%Y-%m-%d` wire form, so no
     // param_serializer. The response side reads a `Reported`, like every other
     // response date: the param is written and cannot receive a surprise, the
     // response can.
     let date = FieldOverride {
-        rust_type: "chrono::NaiveDate".into(),
-        response_rust_type: Some("crate::Reported<chrono::NaiveDate>".into()),
+        rust_type: "jiff::civil::Date".into(),
+        response_rust_type: Some("crate::Reported<jiff::civil::Date>".into()),
         response_deserializer: Some("crate::responses::deserialize_opt_reported_date".into()),
         ..Default::default()
     };

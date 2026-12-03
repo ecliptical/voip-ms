@@ -283,7 +283,7 @@ fn check_field_ident_renames(
 }
 
 /// A record-listing method whose `timezone` param is a number (`-12..=13`) on
-/// the wire but a named `chrono_tz::Tz` in the public params.
+/// the wire but a named `jiff::tz::TimeZone` in the public params.
 ///
 /// For each of these, the generator emits a private `*ParamsWire` twin struct
 /// (identical fields, `timezone` as a `crate::TimezoneOffset`) plus a
@@ -305,7 +305,7 @@ struct OffsetOp {
     start_field: &'static str,
     /// The end-date param, which anchors it when there is no start date.
     end_field: &'static str,
-    /// Whether the date params are `chrono::NaiveDate` (the CDR methods) rather
+    /// Whether the date params are `jiff::civil::Date` (the CDR methods) rather
     /// than `'YYYY-MM-DD'` strings (the SMS/MMS methods).
     start_is_date: bool,
 }
@@ -821,7 +821,7 @@ fn emit_params_constructor(
 
 /// Doc emitted on the offset ops' public `timezone` field in place of the
 /// mined upstream text, which describes the numeric wire form ("Numeric: -12
-/// to 13") the public `Tz` field is not.
+/// to 13") the public `TimeZone` field is not.
 const OFFSET_TIMEZONE_DOC: &str = "IANA time zone whose days the date range means \
      (Example: 'America/New_York'); resolved at the query start date, or the end date when \
      there is no start, to the number VoIP.ms needs for that window, since it shifts its \
@@ -1613,7 +1613,7 @@ fn emit(
             let rename = (ident.trim_start_matches("r#") != fname).then_some(fname);
             let mut paragraphs = if offset_op(op).is_some() && fname == "timezone" {
                 // The mined doc describes the numeric wire form the public
-                // `Tz` field is not, and its `(required)` marker is the one
+                // `TimeZone` field is not, and its `(required)` marker is the one
                 // `REQUIRED_OVERRULED` overrules: the field defaults to UTC.
                 vec![OFFSET_TIMEZONE_DOC.to_string()]
             } else {
@@ -1773,7 +1773,7 @@ fn emit(
         }
 
         if offset_op(op).is_some() {
-            // Route through the wire twin, resolving `timezone` (a `Tz`) to the
+            // Route through the wire twin, resolving `timezone` (a `TimeZone`) to the
             // window number at the query start date, then undo the shift that
             // number caused on the wall clocks the response reports.
             // Only the const's name is emitted, but the entry is looked up
@@ -1847,7 +1847,7 @@ fn emit(
                  /// back stays [`WallClock::Bare`](crate::WallClock::Bare).\n    "
                     .to_string(),
                 format!(
-                    "self.call_in_zone(\"{op}\", params, crate::SERVER_ZONE, {})",
+                    "self.call_in_zone(\"{op}\", params, &crate::SERVER_ZONE, {})",
                     timestamps_const_name(op, &acronyms)
                 ),
             ),
@@ -1938,7 +1938,7 @@ fn emit_in_zone_method(
          pub async fn {method}_in_zone(\n        \
              &self,\n        \
              params: &{struct_name},\n        \
-             zone: chrono_tz::Tz,\n    \
+             zone: &jiff::tz::TimeZone,\n    \
          ) -> Result<{response_name}> {{\n        \
              self.call_in_zone(\"{op}\", params, zone, {paths}).await\n    \
          }}\n\n"
@@ -2006,7 +2006,7 @@ fn emit_requires_multipart(base64_file_params: &BTreeMap<String, Vec<String>>) -
 /// Emit the private `*ParamsWire` twin for an [`OffsetOp`]: the same fields as
 /// the public struct, with `timezone` as the resolved numeric
 /// `crate::TimezoneOffset` -- not optional, since a request with no zone asks
-/// for UTC -- plus the `TryFrom<&*Params>` that resolves the public `Tz` at the
+/// for UTC -- plus the `TryFrom<&*Params>` that resolves the public `TimeZone` at the
 /// query start date.
 fn emit_offset_wire(
     op: &str,
@@ -2082,7 +2082,7 @@ fn emit_offset_wire(
     if off.start_is_date {
         out.push_str(&format!(
             "        let timezone =\n            \
-                 crate::TimezoneOffset::for_query(p.timezone, p.{start_ident}, p.{end_ident})?;\n"
+                 crate::TimezoneOffset::for_query(p.timezone.as_ref(), p.{start_ident}, p.{end_ident})?;\n"
         ));
     } else {
         let (start_wire, end_wire) = (off.start_field, off.end_field);
@@ -2091,8 +2091,8 @@ fn emit_offset_wire(
                  d.map(str::trim)\n                \
                      .filter(|d| !d.is_empty())\n                \
                      .map(|d| {{\n                    \
-                         d.parse::<chrono::NaiveDate>()\n                        \
-                             .map_err(|_| crate::ParamsError::InvalidDate {{\n                            \
+                         crate::responses::parse_wire_date(d)\n                        \
+                             .ok_or_else(|| crate::ParamsError::InvalidDate {{\n                            \
                                  param,\n                            \
                                  value: d.to_string(),\n                        \
                              }})\n                \
@@ -2101,7 +2101,7 @@ fn emit_offset_wire(
              }};\n        \
              let {start_ident} = parse({start_wire:?}, p.{start_ident}.as_deref())?;\n        \
              let {end_ident} = parse({end_wire:?}, p.{end_ident}.as_deref())?;\n        \
-             let timezone = crate::TimezoneOffset::for_query(p.timezone, {start_ident}, {end_ident})?;\n"
+             let timezone = crate::TimezoneOffset::for_query(p.timezone.as_ref(), {start_ident}, {end_ident})?;\n"
         ));
     }
 
@@ -2136,9 +2136,8 @@ fn is_copy_ty(t: &str) -> bool {
         t,
         "bool"
             | "u64"
-            | "chrono::NaiveDate"
+            | "jiff::civil::Date"
             | "rust_decimal::Decimal"
-            | "chrono_tz::Tz"
             | "crate::TimezoneOffset"
             | "crate::Seconds"
             | "crate::WaitTime"
@@ -2578,9 +2577,9 @@ fn cmd_gen() -> Result<(), String> {
 
     // Timezone assignments, hand-written here rather than in the JSON (whose
     // `field_type_override` values are validated as declared enums): named-zone
-    // params are strict `chrono_tz::Tz`; named-zone response fields are the
+    // params are strict `jiff::tz::TimeZone`; named-zone response fields are the
     // tolerant `crate::TimezoneName` (voip.ms still reports legacy names the
-    // IANA database dropped); and the offset ops' public `timezone` is `Tz`
+    // IANA database dropped); and the offset ops' public `timezone` is `TimeZone`
     // (its numeric wire form is produced by the `*ParamsWire` twin -- the
     // public field serializes as the readable IANA name).
     let acronyms = acronyms_sorted();

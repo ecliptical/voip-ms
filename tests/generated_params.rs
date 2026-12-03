@@ -808,7 +808,7 @@ fn get_cdr_params_roundtrips() {
     assert!(v.is_object());
 
     let p2 = GetCDRParams {
-        date_from: Some(voip_ms::chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
+        date_from: Some(voip_ms::jiff::civil::date(2024, 1, 1)),
         ..Default::default()
     };
     let v2 = serde_json::to_value(&p2).unwrap();
@@ -1797,7 +1797,7 @@ fn get_reseller_cdr_params_roundtrips() {
     assert!(v.is_object());
 
     let p2 = GetResellerCDRParams {
-        date_from: Some(voip_ms::chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
+        date_from: Some(voip_ms::jiff::civil::date(2024, 1, 1)),
         ..Default::default()
     };
     let v2 = serde_json::to_value(&p2).unwrap();
@@ -1979,7 +1979,7 @@ fn get_timezones_params_roundtrips() {
     assert!(v.is_object());
 
     let p2 = GetTimezonesParams {
-        timezone: Some(voip_ms::chrono_tz::America::New_York),
+        timezone: Some(voip_ms::jiff::tz::TimeZone::get("America/New_York").unwrap()),
         ..Default::default()
     };
     let v2 = serde_json::to_value(&p2).unwrap();
@@ -1993,7 +1993,7 @@ fn get_transaction_history_params_roundtrips() {
     assert!(v.is_object());
 
     let p2 = GetTransactionHistoryParams {
-        date_from: Some(voip_ms::chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()),
+        date_from: Some(voip_ms::jiff::civil::date(2024, 1, 1)),
         ..Default::default()
     };
     let v2 = serde_json::to_value(&p2).unwrap();
@@ -3006,7 +3006,7 @@ fn required_field_constructors_leave_the_rest_default() {
 /// crate, so the constructor must not demand it.
 #[test]
 fn the_offset_ops_constructor_does_not_ask_for_a_timezone() {
-    let day = voip_ms::chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let day = voip_ms::jiff::civil::date(2026, 9, 1);
     let params = GetCDRParams::new(day, day);
     assert_eq!(params.date_from, Some(day));
     assert_eq!(params.timezone, None);

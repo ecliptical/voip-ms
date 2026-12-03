@@ -37,7 +37,7 @@ comes back right on both sides. The one wall clock that cannot be resolved is
 the hour the server zone repeats when clocks fall back. `attach_offset` writes
 that value as its moved-back server-zone wall clock followed by the zone's name
 (`2026-11-01 01:30:00 America/Toronto`), and it reads as `WallClock::Bare` --
-which is why the type is `WallClock` rather than `DateTime<FixedOffset>`. It is
+which is why the type is `WallClock` rather than a bare instant. It is
 written on the server clock rather than left shifted so that every row's
 `.local()` is on the same clock; left shifted, it would sort five hours away
 from its neighbors at `timezone=0`.
@@ -79,9 +79,9 @@ wrong by the same amount for every number -- 0.13's error was exactly that --
 so the absolute reference is the recorded call: typed `get_cdr` reports it as
 `12:28:34-04:00`.
 
-The other `NaiveDateTime` response fields are typed through decision #8a
+The other `jiff::civil::DateTime` response fields are typed through decision #8a
 where they were measured. Six are recorded in the server zone and typed as
-`WallClock`, and three stay `NaiveDateTime` because nothing independent of the
+`WallClock`, and three stay `jiff::civil::DateTime` because nothing independent of the
 API could date them.
 
 **How to apply**: `cargo xtask gen` derives the fields from the response shapes:
@@ -116,7 +116,7 @@ All three have to agree on the *name*, not just on the shape, and twice now they
 have not: a promoted `value` the emitter typed from the raw shape because its
 arm never consulted the resolver, and an `items` element the walk singularized
 to `Item` while the emitter called it `Items`. Both emitted a bare
-`NaiveDateTime` under a path `call_zoned` rewrites, so every typed call on that
+`jiff::civil::DateTime` under a path `call_zoned` rewrites, so every typed call on that
 method failed at runtime on a generator run that reported success -- quieter, and
 so worse, than the refusal each replaced. Whatever names an element struct must
 be one function called from both sides (`element_type_name`), and the tests
@@ -137,7 +137,8 @@ it together.
 
 **Decision**: A response timestamp that is a wall clock in a known named zone
 is `Option<Reported<WallClock>>`, where [`crate::WallClock`] is
-`Zoned(DateTime<FixedOffset>)` or `Bare(NaiveDateTime)`. The `ZONE_OPS` table in
+`Zoned { at, offset }` (a `jiff::Timestamp` and the `jiff::tz::Offset` in force
+then) or `Bare(jiff::civil::DateTime)`. The `ZONE_OPS` table in
 `xtask/src/main.rs` names each method and where its zone comes from
 (`ZoneSource`):
 
@@ -172,7 +173,7 @@ A fixed UTC-5 would have read an hour earlier in every row. The probe DID and
 fax number were canceled afterwards, and the DID the call went to had
 `record_calls` switched on for the call and back off.
 
-Three fields stay `NaiveDateTime`, unmeasured, because no reference could be
+Three fields stay `jiff::civil::DateTime`, unmeasured, because no reference could be
 created without an effect the API cannot undo:
 
 * `GetBackOrdersResponseBackOrder::order_date` -- a back order cannot be
@@ -232,10 +233,20 @@ as `Zoned` rather than being dropped. A record-listing field accepts only the
 server zone's name. A named-zone field also reads the plain spelling, which is
 what an unqualified call leaves.
 
-`WallClock`'s equality is hand-written. `DateTime<FixedOffset>`'s own `==`
-compares instants and ignores the offset, so a derived one would call
-`18:47:40-04:00` and `22:47:40+00:00` equal while they report different wall
-clocks, and a test could not catch `attach_zone` choosing the wrong offset.
+`WallClock::Zoned` holds the offset beside the instant rather than a
+`jiff::ZonedDateTime`, whose `==` compares instants and ignores the offset:
+holding one would make `18:47:40-04:00` and `22:47:40+00:00` equal while they
+report different wall clocks, and a test could not catch `attach_zone` choosing
+the wrong offset. With the pair, the derived equality compares both, and the
+type stays `Copy`, so `Reported::get` reads it. `WallClock::zoned` builds a
+`ZonedDateTime` at that fixed offset on request; the named zone is not on the
+wire, so it cannot carry that.
+
+`SERVER_ZONE` is compiled in with `jiff::tz::get!` and so is a different
+`TimeZone` value from the `America/Toronto` the run-time database returns,
+and `TimeZone`'s `==` tells the two apart. Code that asks whether a zone is
+the server zone compares IANA names (`deserialize_opt_record_listing_timestamp`
+does), never the values.
 
 A named-zone field accepts a bare value rather than refusing it, unlike a
 record-listing field. A bare value there comes from a call that supplied no zone

@@ -9,6 +9,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: dates, timestamps and time zones are [jiff](https://crates.io/crates/jiff)
+  1.1 types; the crate no longer depends on chrono or chrono-tz, which are
+  unmaintained (RUSTSEC-2026-0543, RUSTSEC-2026-0555). `voip_ms::jiff` is
+  re-exported in place of `voip_ms::chrono` and `voip_ms::chrono_tz`. The wire
+  forms and the offsets every timestamp reads with are unchanged.
+
+  | Was | Is |
+  |---|---|
+  | `chrono::NaiveDate` | `jiff::civil::Date` |
+  | `chrono::NaiveDateTime` | `jiff::civil::DateTime` |
+  | `chrono_tz::Tz` (params' `timezone`, `TimezoneName::Known`) | `jiff::tz::TimeZone` |
+  | `WallClock::Zoned(DateTime<FixedOffset>)` | `WallClock::Zoned { at: Timestamp, offset: Offset }` |
+  | `WallClock::zoned() -> Option<DateTime<FixedOffset>>` | `WallClock::zoned() -> Option<ZonedDateTime>` at that fixed offset, and `WallClock::instant() -> Option<Timestamp>` |
+  | `WallClock::local() -> NaiveDateTime` | `WallClock::local() -> jiff::civil::DateTime` |
+  | `pub const SERVER_ZONE: Tz` | `pub static SERVER_ZONE: TimeZone` |
+  | `TimestampZone::zone() -> Option<Tz>` | `TimestampZone::zone() -> Option<TimeZone>` |
+  | `TimezoneName::tz() -> Option<Tz>` | `TimezoneName::tz() -> Option<&TimeZone>` |
+  | `TimezoneOffset::at(Tz, NaiveDate)`, `for_window(Tz, NaiveDate)` | `at(&TimeZone, Date)`, `for_window(&TimeZone, Date)` |
+  | `TimezoneOffset::for_query(Option<Tz>, ..)` | `for_query(Option<&TimeZone>, ..)` |
+  | `attach_zone(body, Tz, paths)` | `attach_zone(body, &TimeZone, paths)` |
+  | `get_voicemail_messages_in_zone(params, Tz)` | `get_voicemail_messages_in_zone(params, &TimeZone)` |
+
+  A zone is now built with `TimeZone::get("America/Vancouver")` rather than
+  named as a constant (`Tz::America__Vancouver`). `TimeZone` is `Clone` but not
+  `Copy`.
+
+- **Breaking**: time zones are looked up in the system's time zone database,
+  so the rules follow the system's updates rather than the ones compiled into
+  the crate. The new default feature `tzdb-bundle` keeps jiff's bundled copy as
+  the fallback for a system with no database (a container image without
+  `/usr/share/zoneinfo`). A caller that sets `default-features = false` loses
+  it unless it lists it. `SERVER_ZONE`'s rules are compiled in either way, so
+  every response timestamp resolves on any system.
+- `TimezoneName` parses a name as `Known` only when the database spells it
+  the way VoIP.ms sent it. The database ignores letter case, so
+  `america/new_york` is now `Unrecognized` rather than `Known` with a name
+  VoIP.ms never sent. Which legacy names are recognized can differ between
+  systems with the database.
+- A named-zone param (`createVoicemail`, `setVoicemail`, `getTimezones`) given
+  a `TimeZone` with no IANA name, such as `TimeZone::fixed(..)`, fails to
+  serialize instead of sending a name VoIP.ms cannot read.
+- `attach_zone` given a zone with no IANA name (one built from a POSIX rule)
+  leaves a wall clock that zone repeats or skips exactly as it arrived, since
+  it has no name to write after it. A wall clock the zone resolves still gets
+  its offset.
+
 - **Breaking**: `ApiStatus` has a new variant from the 2026-12-03 docs
   refresh, `AccountNotSupported` (`account_not_supported`, "This account
   cannot sign in to the customer portal. Please contact support."). The code

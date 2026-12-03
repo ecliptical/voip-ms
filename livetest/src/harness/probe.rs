@@ -22,7 +22,7 @@ use std::fmt::Debug;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use voip_ms::chrono_tz::Tz;
+use voip_ms::jiff::tz::TimeZone;
 use voip_ms::{
     Client, Error, SERVER_ZONE, TimestampZone, TimezoneOffset, ZoneTimestamps, attach_offset,
     attach_zone, offset_timestamps, zone_timestamps,
@@ -72,7 +72,7 @@ where
     let server = zone_timestamps(method).filter(|z| z.zone == TimestampZone::Server);
     let qualify = |body: &mut Value| {
         if let Some(z) = server {
-            attach_zone(body, SERVER_ZONE, z.paths);
+            attach_zone(body, &SERVER_ZONE, z.paths);
         }
     };
     probe_qualified(client, method, params, qualify, count).await
@@ -195,7 +195,7 @@ pub async fn probe_in_zone<P, T>(
     client: &Client,
     method: &str,
     params: &P,
-    zone: Tz,
+    zone: &TimeZone,
     count: impl Fn(&T) -> Option<usize>,
 ) -> ProbeOutcome
 where
@@ -452,7 +452,7 @@ fn pretty(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use voip_ms::{GetBalanceResponse, Reported, TransactionDate, chrono::NaiveDate};
+    use voip_ms::{GetBalanceResponse, Reported, TransactionDate};
 
     #[tokio::test]
     async fn a_zoned_probe_of_a_method_without_an_offset_is_refused() {
@@ -480,9 +480,7 @@ mod tests {
     fn a_catch_all_variant_is_what_drift_looks_like_now() {
         let found = degraded_values(&vec![
             Some(Reported::Unreadable("08/10/2026".to_string())),
-            Some(Reported::Parsed(
-                NaiveDate::from_ymd_opt(2026, 10, 8).unwrap(),
-            )),
+            Some(Reported::Parsed(voip_ms::jiff::civil::date(2026, 10, 8))),
         ]);
         assert_eq!(found, ["Unreadable(\"08/10/2026\")"]);
     }
@@ -508,9 +506,9 @@ mod tests {
     /// ordinary run stays quiet.
     #[test]
     fn a_fully_read_response_reports_nothing() {
-        let clean = vec![Some(Reported::Parsed(
-            NaiveDate::from_ymd_opt(2026, 10, 8).unwrap(),
-        ))];
+        let clean = vec![Some(Reported::Parsed(voip_ms::jiff::civil::date(
+            2026, 10, 8,
+        )))];
         assert!(degraded_values(&clean).is_empty());
     }
 
@@ -520,7 +518,7 @@ mod tests {
     /// never sent.
     #[test]
     fn a_payload_holding_its_own_delimiter_is_not_truncated() {
-        let found = degraded_values(&Reported::<NaiveDate>::Unreadable(
+        let found = degraded_values(&Reported::<voip_ms::jiff::civil::Date>::Unreadable(
             "2026-08-01 (approx)".to_string(),
         ));
         assert_eq!(found, ["Unreadable(\"2026-08-01 (approx)\")"]);

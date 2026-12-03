@@ -1229,8 +1229,8 @@ mod tests {
             ..Default::default()
         });
         agrees(&GetCDRParams {
-            date_from: Some(chrono::NaiveDate::from_ymd_opt(2026, 9, 16).unwrap()),
-            timezone: Some(chrono_tz::Tz::Asia__Kolkata),
+            date_from: Some(jiff::civil::date(2026, 9, 16)),
+            timezone: Some(jiff::tz::TimeZone::get("Asia/Kolkata").unwrap()),
             ..Default::default()
         });
         agrees(&SetRecordingParams {

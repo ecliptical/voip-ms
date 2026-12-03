@@ -31,7 +31,7 @@ substituted enum carries `Unknown(String)`. The wrapper keeps the text rather
 than answering `None`, which would discard it: the caller can still salvage what
 arrived, and "unreadable" stays distinguishable from "absent", which is what the
 live harness reads. Params are the other way round -- they are written, never
-received, so they keep the bare `chrono` type, which is why `FieldOverride`
+received, so they keep the bare `jiff` type, which is why `FieldOverride`
 carries a `response_rust_type` beside `rust_type`.
 
 The rule is that an unexpected **value** degrades and an unexpected **contract**
@@ -98,26 +98,32 @@ in `xtask/src/field_overrides.rs`:
   word (`none` / `unlimited`), which a bare `u64` can't represent. They carry
   their own (de)serialization (tolerant of a number, a numeric string, or
   either sentinel word).
-* **Timezones are `chrono_tz::Tz` everywhere**, translated per wire contract.
+* **Timezones are `jiff::tz::TimeZone` everywhere**, translated per wire contract.
   The field name `timezone` means two incompatible things upstream, so the
   assignments are per-struct (injected into the `field_type_override` map in
   `main.rs`, since the JSON section is validated enum-only), not name-based:
   - *Named-zone* params (`createVoicemail` / `setVoicemail` / `getTimezones` --
-    `field_overrides.rs::NAMED_ZONE_TZ_PARAM_PATHS`) are strict `Tz`, carried
-    on the wire via `serialize_opt_tz`. *Named-zone responses*
+    `field_overrides.rs::NAMED_ZONE_TZ_PARAM_PATHS`) are strict `TimeZone`,
+    carried on the wire as the IANA name via `serialize_opt_tz`, which refuses a
+    zone with no IANA name (a fixed offset or a POSIX rule) rather than send a
+    name VoIP.ms cannot read. *Named-zone responses*
     (`getVoicemails`, `getTimezones` -- `NAMED_ZONE_TZ_RESPONSE_PATHS`) are the
-    tolerant [`crate::TimezoneName`] (`Known(Tz)` or `Unrecognized(String)`)
+    tolerant [`crate::TimezoneName`] (`Known(TimeZone)` or `Unrecognized(String)`)
     via `deserialize_opt_from_wire_text`: voip.ms's live `getTimezones` catalog
     lists legacy names the IANA database has dropped (`Asia/Beijing`,
     `US/Pacific-New`, `Factory`, old Saudi `Riyadh87`/`88`/`89`,
-    `Canada/East-Saskatchewan`), and a strict `Tz` failed the whole response on
-    the first one -- confirmed by `cargo run -p livetest`, not by the wiremock
-    suite (whose fixtures never included a legacy name).
+    `Canada/East-Saskatchewan`), and a strict zone type failed the whole response
+    on the first one -- confirmed by `cargo run -p livetest`, not by the
+    wiremock suite (whose fixtures never included a legacy name). The lookup is
+    the system's database (jiff's bundled copy where there is none), so which
+    legacy names are recognized depends on the system. It also ignores letter
+    case, so a name is `Known` only when the database spells it the way VoIP.ms
+    sent it; otherwise `name()` would answer a spelling VoIP.ms never sent.
   - *Record-listing* `timezone` params (`getCDR` / `getResellerCDR` / `getSMS`
     / `getMMS` / `getResellerSMS` / `getResellerMMS` -- the `OFFSET_OPS` table
     in `main.rs`) want a number of hours (`-12..=13`), which the WSDL
     under-types inconsistently (`xsd:decimal` on the CDR pair, `xsd:string` on
-    the SMS/MMS four). The public field is still `Option<Tz>`; the generator
+    the SMS/MMS four). The public field is still `Option<TimeZone>`; the generator
     emits a private `*ParamsWire` twin plus a `TryFrom<&*Params>` that picks the
     number with `TimezoneOffset::for_query`, and routes both generated method
     bodies through it. `for_query` takes `for_window` of the zone (UTC when
@@ -194,7 +200,7 @@ in `xtask/src/field_overrides.rs`:
   A `patches` entry under one of these fields leaves the Rust type alone but
   still corrects the type and sample in the JSON shapes, so it stays.
 * **Calendar dates** (`date_from`, `date_to`, `reseller_nextbilling` in
-  `DATE_FIELDS`) map to [`chrono::NaiveDate`], whose own `Serialize` emits the
+  `DATE_FIELDS`) map to [`jiff::civil::Date`], whose own `Serialize` emits the
   documented `YYYY-MM-DD` wire form. The bare `date` field is excluded -- it is
   a datetime in some responses and a date in others, so no single type fits.
   `getTransactionHistory` is the case where one field holds a point in time and
@@ -222,7 +228,7 @@ in `xtask/src/field_overrides.rs`:
   That is what keeps the type off `getCharges` and `getDeposits`, which are the
   same ledger kept for a reseller client. Neither takes a date range -- `client`
   is their only parameter -- so neither has a window to aggregate over and
-  neither can produce the row; both stay `NaiveDate`.
+  neither can produce the row; both stay `jiff::civil::Date`.
 
   The reasoning generalizes: a range in a `date` field is a property of a
   *report that totals something over a window*, so the methods to suspect are
@@ -231,7 +237,7 @@ in `xtask/src/field_overrides.rs`:
   `getCallTranscriptions` and `getVoicemailTranscriptions` report `date` as
   `String` and cannot fail on any value; `getCallRecordings` has no `date`.
   `getConferenceRecordings` and `getVoicemailMessages` are the two that share
-  the shape and type `date` as a point in time (`NaiveDateTime`, and
+  the shape and type `date` as a point in time (`jiff::civil::DateTime`, and
   `WallClock` per decision #8a): each lists individual records and totals
   nothing, so there is no per-charge sum for a window row to carry -- a
   recording and a voicemail each happened at an instant. Revisit that only if

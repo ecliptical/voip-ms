@@ -158,16 +158,21 @@ voip-ms/
 
 ## Dependencies
 
-Deps whose types appear in the public API (`chrono`, `reqwest`, `rust_decimal`,
+Deps whose types appear in the public API (`jiff`, `reqwest`, `rust_decimal`,
 `serde_json`, `serde`) are pinned to a minor and re-exported from the crate root
 so callers name the exact compatible version without a separate dependency.
 
-* **chrono 0.4** (`serde`): `NaiveDate`/`NaiveDateTime` in typed response
-  fields and date-range params, and `DateTime<FixedOffset>` inside a zoned
-  `WallClock` (decisions #8 and #8a); the `serde` feature supplies the params'
-  `YYYY-MM-DD` `Serialize`.
-* **chrono-tz 0.10**: `Tz` on the zone params, [`crate::TimezoneName`] and
-  [`crate::SERVER_ZONE`].
+* **jiff 1.1** (`serde`, `static`): `civil::Date` / `civil::DateTime` in typed
+  response fields and date-range params, `Timestamp` and `tz::Offset` inside a
+  zoned `WallClock` (decisions #8 and #8a), and `tz::TimeZone` on the zone
+  params, [`crate::TimezoneName`] and [`crate::SERVER_ZONE`]. The `serde`
+  feature supplies the params' `YYYY-MM-DD` `Serialize`; `static` compiles
+  `SERVER_ZONE`'s rules in through `jiff::tz::get!`, so the server zone resolves
+  on a system with no time zone database. Every other zone comes from the
+  system's database, with jiff's bundled copy as the fallback when the
+  `tzdb-bundle` feature (default) is on. chrono and chrono-tz are unmaintained
+  (RUSTSEC-2026-0543, RUSTSEC-2026-0555), which is why the crate does not use
+  them.
 * **reqwest 0.13.5** (`json`, `multipart`, `query`, no default features): HTTP
   client + JSON deserialization. `multipart` carries the file-parameter methods
   (decision #7). TLS backend is feature-gated. Two things force the patch
@@ -187,7 +192,8 @@ Dev-dependencies:
 
 ## TLS Features
 
-`default = ["rustls-tls-native-roots"]`.
+`default = ["rustls-tls-native-roots", "tzdb-bundle"]`; `tzdb-bundle` is described
+below.
 
 | Feature | TLS stack | Root certs | Use case |
 |---|---|---|---|
@@ -199,6 +205,14 @@ OS trust store), which subsumes the former native-certs path. There is no
 embedded-Mozilla-roots feature; an image with no OS trust store needs
 `rustls-no-provider` plus a hand-built `ClientConfig` via
 `use_preconfigured_tls`.
+
+## Time Zone Database Feature
+
+`tzdb-bundle` (default) turns on `jiff/tzdb-bundle-always`: jiff's copy of the
+IANA database answers when the system has none. jiff reads the system copy
+first wherever there is one, so the bundle costs binary size but never
+overrides a system that keeps its zones current. A caller that turns default
+features off for the TLS choice loses it unless it lists it again.
 
 ## Contributor Workflows
 
