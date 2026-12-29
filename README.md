@@ -28,7 +28,7 @@ picks the transport per method, so nothing about the call site changes.
 
 ```toml
 [dependencies]
-voip-ms = "0.25"
+voip-ms = "0.26"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -36,7 +36,7 @@ By default the crate enables `rustls` verifying against the OS trust store. To
 use the platform's native TLS stack instead:
 
 ```toml
-voip-ms = { version = "0.25", default-features = false, features = ["native-tls"] }
+voip-ms = { version = "0.26", default-features = false, features = ["native-tls"] }
 ```
 
 `jiff`, `reqwest`, `rust_decimal`, `serde`, and `serde_json` appear in this
@@ -50,7 +50,7 @@ wherever one exists. Turning default features off turns the bundle off too, so
 list it again if you need it:
 
 ```toml
-voip-ms = { version = "0.25", default-features = false, features = ["native-tls", "tzdb-bundle"] }
+voip-ms = { version = "0.26", default-features = false, features = ["native-tls", "tzdb-bundle"] }
 ```
 
 ## Authentication
