@@ -62,6 +62,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot sign in to the customer portal. Please contact support."). The code
   used to arrive as `ApiStatus::Unknown`. A `match` on `ApiStatus` with no
   wildcard arm must add it.
+- **Breaking**: `ApiStatus` has 24 more variants from the 2026-12-29 docs
+  refresh. These codes used to arrive as `ApiStatus::Unknown`. A `match` on
+  `ApiStatus` with no wildcard arm must add them.
+  - Signup: `InvalidSignupEmail`, `InvalidSignupPassword`,
+    `InvalidSignupPhone`, `SignupRateLimited`, `SignupStepNotReady`.
+  - Email and activation: `EmailAlreadyInUse`, `EmailAlreadyVerified`,
+    `EmailNotVerified`, `ExpiredActivationCode`, `ExpiredActivationLink`,
+    `InvalidActivationCode`, `InvalidActivationLink`,
+    `VerificationEmailFailed`.
+  - Phone verification: `InvalidVerificationCode`,
+    `InvalidVerificationSession`, `PhoneAlreadyInUse`, `PhoneIsDID`,
+    `PhoneIsFAXNumber`, `SMSNotAvailable`, `VerificationNotEnabled`,
+    `VerificationRateLimited`, `VerificationSendFailed`.
+  - Account state: `AccountPending`, `BlockedAccount`.
+- `ApiStatus::InvalidCountry.description()` is now "The country is not valid",
+  the docs' new text. It no longer gives the expected country format.
 - **Breaking**: `GetRegistrationStatusParams::new` is gone, because the docs
   no longer mark `account` as required. Build the struct directly instead:
   `GetRegistrationStatusParams { account: Some(..) }`. Leaving `account` out

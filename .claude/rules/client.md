@@ -173,7 +173,7 @@ Four variants, no more:
 * `Error::Api(ApiStatus)` -- the response parsed as `{ "status": "..." }`
   with something other than a success status (`ApiStatus::is_success`) or an
   empty-collection code. `ApiStatus` is a generated enum
-  with one PascalCase variant per documented code (~475 of them) plus an
+  with one PascalCase variant per documented code plus an
   `Unknown(String)` catch-all, so a code VoIP.ms returns but hasn't
   documented is preserved verbatim rather than lost -- the variant set is
   documentation, not a closed contract. `ApiStatus::from_wire` /

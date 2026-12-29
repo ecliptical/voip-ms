@@ -1423,12 +1423,16 @@ pub enum ApiStatus {
     SuccessTest,
     /// `account_not_supported` -- This account cannot sign in to the customer portal. Please contact support.
     AccountNotSupported,
+    /// `account_pending` -- Your account is still pending. You can browse, but changes stay locked until activation is finished.
+    AccountPending,
     /// `account_with_dids` -- The Account has DIDs assigned to it.
     AccountWithDIDs,
     /// `api_limit_exceeded` -- API requests limit per minute has been reached
     APILimitExceeded,
     /// `api_not_enabled` -- API has not been enabled or has been disabled
     APINotEnabled,
+    /// `blocked_account` -- Account blocked
+    BlockedAccount,
     /// `cancel_failed` -- The cancellation wasn't completed.
     CancelFailed,
     /// `can_have_only_one_profile_without_pin` -- The conference can just have one profile member without pin
@@ -1447,6 +1451,12 @@ pub enum ApiStatus {
     E911Disabled,
     /// `e911_pending` -- DID e911 service has been requested and is in validation process.
     E911Pending,
+    /// `email_already_in_use` -- This email address is already in use
+    EmailAlreadyInUse,
+    /// `email_already_verified` -- Email already verified
+    EmailAlreadyVerified,
+    /// `email_not_verified` -- Verify your email before validating a phone number
+    EmailNotVerified,
     /// `error_deleting_msg` -- Error when deleting message
     ErrorDeletingMsg,
     /// `error_moving_msg` -- Error when move the voicemail message to folder
@@ -1455,12 +1465,20 @@ pub enum ApiStatus {
     ExceedsFileSize,
     /// `existing_did` -- You can't set a callback to an existing VoIP.ms DID number
     ExistingDID,
+    /// `expired_activation_code` -- The activation code is not valid
+    ExpiredActivationCode,
+    /// `expired_activation_link` -- The verification link is not valid
+    ExpiredActivationLink,
     /// `forwards_exceeded` -- Your account is limited to 4 forward entries
     ForwardsExceeded,
     /// `handoff_rate_limited` -- There is a limit of 5 redirects per hour. Please try again later.
     HandoffRateLimited,
     /// `invalid_account` -- This is not a valid account
     InvalidAccount,
+    /// `invalid_activation_code` -- The activation code is not valid
+    InvalidActivationCode,
+    /// `invalid_activation_link` -- The verification link is not valid
+    InvalidActivationLink,
     /// `invalid_address` -- Address is missing or the format is invalid.
     InvalidAddress,
     /// `invalid_admin` -- This is not a valid admin
@@ -1539,7 +1557,7 @@ pub enum ApiStatus {
     InvalidConference,
     /// `invalid_contact` -- This is not a valid Contact Number
     InvalidContact,
-    /// `invalid_country` -- Country is missing or the format is invalid, must be in format ISO 3166-1 alpha-2, example: US, CA, etc. (You can use the values returned by the method getCountries)
+    /// `invalid_country` -- The country is not valid
     InvalidCountry,
     /// `invalid_countryid` -- This is not a valid Country ID
     InvalidCountryid,
@@ -1857,6 +1875,12 @@ pub enum ApiStatus {
     InvalidServerpop,
     /// `invalid_setup` -- This is not a valid Setup Fee
     InvalidSetup,
+    /// `invalid_signup_email` -- The email format is invalid
+    InvalidSignupEmail,
+    /// `invalid_signup_password` -- The password does not meet the requirements
+    InvalidSignupPassword,
+    /// `invalid_signup_phone` -- The phone number is invalid
+    InvalidSignupPhone,
     /// `invalid_silence_threshold` -- This is not a valid "silence threshold" value
     InvalidSilenceThreshold,
     /// `invalid_sipuri` -- This is not a valid SIPURI
@@ -1933,6 +1957,10 @@ pub enum ApiStatus {
     InvalidUrgent,
     /// `invalid_username` -- This is not a valid Username
     InvalidUsername,
+    /// `invalid_verification_code` -- Wrong validation code. Please try again
+    InvalidVerificationCode,
+    /// `invalid_verification_session` -- The verification session is not valid. Request a new code
+    InvalidVerificationSession,
     /// `invalid_voicemailsetup` -- This is not a valid voicemail
     InvalidVoicemailsetup,
     /// `invalid_voice_announcement` -- This is not a valid Voice announce
@@ -2313,6 +2341,12 @@ pub enum ApiStatus {
     NoTimecondition,
     /// `order_failed` -- The order wasn't completed.
     OrderFailed,
+    /// `phone_already_in_use` -- The number you provided is already in use
+    PhoneAlreadyInUse,
+    /// `phone_is_did` -- This number is already one of your DIDs
+    PhoneIsDID,
+    /// `phone_is_fax_number` -- This number is one of your fax numbers
+    PhoneIsFAXNumber,
     /// `problem_sending_mail` -- There was a problem sending an email.
     ProblemSendingMail,
     /// `provider_outofservice` -- One of our providers is out of service
@@ -2337,12 +2371,18 @@ pub enum ApiStatus {
     SameDIDBillingtype,
     /// `sent_fail` -- The Fax Message it wasn't send.
     SentFail,
+    /// `signup_rate_limited` -- Too many signup attempts. Please try again later.
+    SignupRateLimited,
+    /// `signup_step_not_ready` -- Phone verification is only available after the email is confirmed
+    SignupStepNotReady,
     /// `sipuri_in_phonebook` -- This SIPURI can't be deleted, it is mapped in the phonebook
     SIPURIInPhonebook,
     /// `sms_apply_regulations` -- The number was not updated due to SMS regulations, please contact customer service for more information
     SMSApplyRegulations,
     /// `sms_failed` -- The SMS message was not sent
     SMSFailed,
+    /// `sms_not_available` -- SMS verification is only available for the United States and Canada
+    SMSNotAvailable,
     /// `sms_toolong` -- The SMS message exceeds 160 characters
     SMSToolong,
     /// `sms_wait_message` -- SMS was not (Enabled/Disabled) for this DID, please wait a minute before you try again.
@@ -2377,6 +2417,14 @@ pub enum ApiStatus {
     UsedSpeedDial,
     /// `used_username` -- You already have a subaccount using this Username.
     UsedUsername,
+    /// `verification_email_failed` -- Could not send the verification email
+    VerificationEmailFailed,
+    /// `verification_not_enabled` -- Phone verification is not enabled for this account
+    VerificationNotEnabled,
+    /// `verification_rate_limited` -- Too many verification requests. Please try again later.
+    VerificationRateLimited,
+    /// `verification_send_failed` -- Could not send the phone verification
+    VerificationSendFailed,
     /// `weak_password` -- This Password is too weak or too common
     WeakPassword,
     /// `did_e911_already_canceled` -- DID e911 service is already canceled
@@ -2413,9 +2461,11 @@ impl ApiStatus {
             ApiStatus::Success => "success",
             ApiStatus::SuccessTest => "success_test",
             ApiStatus::AccountNotSupported => "account_not_supported",
+            ApiStatus::AccountPending => "account_pending",
             ApiStatus::AccountWithDIDs => "account_with_dids",
             ApiStatus::APILimitExceeded => "api_limit_exceeded",
             ApiStatus::APINotEnabled => "api_not_enabled",
+            ApiStatus::BlockedAccount => "blocked_account",
             ApiStatus::CancelFailed => "cancel_failed",
             ApiStatus::CANHaveOnlyOneProfileWithoutPIN => "can_have_only_one_profile_without_pin",
             ApiStatus::ConferenceMemberRelationNotFound => "conference_member_relation_not_found",
@@ -2425,13 +2475,20 @@ impl ApiStatus {
             ApiStatus::DuplicatedPIN => "duplicated_pin",
             ApiStatus::E911Disabled => "e911_disabled",
             ApiStatus::E911Pending => "e911_pending",
+            ApiStatus::EmailAlreadyInUse => "email_already_in_use",
+            ApiStatus::EmailAlreadyVerified => "email_already_verified",
+            ApiStatus::EmailNotVerified => "email_not_verified",
             ApiStatus::ErrorDeletingMsg => "error_deleting_msg",
             ApiStatus::ErrorMovingMsg => "error_moving_msg",
             ApiStatus::ExceedsFileSize => "exceeds_file_size",
             ApiStatus::ExistingDID => "existing_did",
+            ApiStatus::ExpiredActivationCode => "expired_activation_code",
+            ApiStatus::ExpiredActivationLink => "expired_activation_link",
             ApiStatus::ForwardsExceeded => "forwards_exceeded",
             ApiStatus::HandoffRateLimited => "handoff_rate_limited",
             ApiStatus::InvalidAccount => "invalid_account",
+            ApiStatus::InvalidActivationCode => "invalid_activation_code",
+            ApiStatus::InvalidActivationLink => "invalid_activation_link",
             ApiStatus::InvalidAddress => "invalid_address",
             ApiStatus::InvalidAdmin => "invalid_admin",
             ApiStatus::InvalidAgentRingTimeout => "invalid_agent_ring_timeout",
@@ -2642,6 +2699,9 @@ impl ApiStatus {
             ApiStatus::InvalidSecurityCode => "invalid_security_code",
             ApiStatus::InvalidServerpop => "invalid_serverpop",
             ApiStatus::InvalidSetup => "invalid_setup",
+            ApiStatus::InvalidSignupEmail => "invalid_signup_email",
+            ApiStatus::InvalidSignupPassword => "invalid_signup_password",
+            ApiStatus::InvalidSignupPhone => "invalid_signup_phone",
             ApiStatus::InvalidSilenceThreshold => "invalid_silence_threshold",
             ApiStatus::InvalidSIPURI => "invalid_sipuri",
             ApiStatus::InvalidSIPTraffic => "invalid_sip_traffic",
@@ -2680,6 +2740,8 @@ impl ApiStatus {
             ApiStatus::InvalidType => "invalid_type",
             ApiStatus::InvalidUrgent => "invalid_urgent",
             ApiStatus::InvalidUsername => "invalid_username",
+            ApiStatus::InvalidVerificationCode => "invalid_verification_code",
+            ApiStatus::InvalidVerificationSession => "invalid_verification_session",
             ApiStatus::InvalidVoicemailsetup => "invalid_voicemailsetup",
             ApiStatus::InvalidVoiceAnnouncement => "invalid_voice_announcement",
             ApiStatus::InvalidWeekdayend => "invalid_weekdayend",
@@ -2872,6 +2934,9 @@ impl ApiStatus {
             ApiStatus::NoSMS => "no_sms",
             ApiStatus::NoTimecondition => "no_timecondition",
             ApiStatus::OrderFailed => "order_failed",
+            ApiStatus::PhoneAlreadyInUse => "phone_already_in_use",
+            ApiStatus::PhoneIsDID => "phone_is_did",
+            ApiStatus::PhoneIsFAXNumber => "phone_is_fax_number",
             ApiStatus::ProblemSendingMail => "problem_sending_mail",
             ApiStatus::ProviderOutofservice => "provider_outofservice",
             ApiStatus::RecordingInUseCallerIDFiltering => "recording_in_use_caller_id_filtering",
@@ -2886,9 +2951,12 @@ impl ApiStatus {
             }
             ApiStatus::SameDIDBillingtype => "same_did_billingtype",
             ApiStatus::SentFail => "sent_fail",
+            ApiStatus::SignupRateLimited => "signup_rate_limited",
+            ApiStatus::SignupStepNotReady => "signup_step_not_ready",
             ApiStatus::SIPURIInPhonebook => "sipuri_in_phonebook",
             ApiStatus::SMSApplyRegulations => "sms_apply_regulations",
             ApiStatus::SMSFailed => "sms_failed",
+            ApiStatus::SMSNotAvailable => "sms_not_available",
             ApiStatus::SMSToolong => "sms_toolong",
             ApiStatus::SMSWaitMessage => "sms_wait_message",
             ApiStatus::TlsError => "tls_error",
@@ -2906,6 +2974,10 @@ impl ApiStatus {
             ApiStatus::UsedPassword => "used_password",
             ApiStatus::UsedSpeedDial => "used_speed_dial",
             ApiStatus::UsedUsername => "used_username",
+            ApiStatus::VerificationEmailFailed => "verification_email_failed",
+            ApiStatus::VerificationNotEnabled => "verification_not_enabled",
+            ApiStatus::VerificationRateLimited => "verification_rate_limited",
+            ApiStatus::VerificationSendFailed => "verification_send_failed",
             ApiStatus::WeakPassword => "weak_password",
             ApiStatus::DIDE911AlreadyCanceled => "did_e911_already_canceled",
             ApiStatus::E911Disable => "e911_disable",
@@ -2929,9 +3001,11 @@ impl ApiStatus {
             "success" => ApiStatus::Success,
             "success_test" => ApiStatus::SuccessTest,
             "account_not_supported" => ApiStatus::AccountNotSupported,
+            "account_pending" => ApiStatus::AccountPending,
             "account_with_dids" => ApiStatus::AccountWithDIDs,
             "api_limit_exceeded" => ApiStatus::APILimitExceeded,
             "api_not_enabled" => ApiStatus::APINotEnabled,
+            "blocked_account" => ApiStatus::BlockedAccount,
             "cancel_failed" => ApiStatus::CancelFailed,
             "can_have_only_one_profile_without_pin" => ApiStatus::CANHaveOnlyOneProfileWithoutPIN,
             "conference_member_relation_not_found" => ApiStatus::ConferenceMemberRelationNotFound,
@@ -2941,13 +3015,20 @@ impl ApiStatus {
             "duplicated_pin" => ApiStatus::DuplicatedPIN,
             "e911_disabled" => ApiStatus::E911Disabled,
             "e911_pending" => ApiStatus::E911Pending,
+            "email_already_in_use" => ApiStatus::EmailAlreadyInUse,
+            "email_already_verified" => ApiStatus::EmailAlreadyVerified,
+            "email_not_verified" => ApiStatus::EmailNotVerified,
             "error_deleting_msg" => ApiStatus::ErrorDeletingMsg,
             "error_moving_msg" => ApiStatus::ErrorMovingMsg,
             "exceeds_file_size" => ApiStatus::ExceedsFileSize,
             "existing_did" => ApiStatus::ExistingDID,
+            "expired_activation_code" => ApiStatus::ExpiredActivationCode,
+            "expired_activation_link" => ApiStatus::ExpiredActivationLink,
             "forwards_exceeded" => ApiStatus::ForwardsExceeded,
             "handoff_rate_limited" => ApiStatus::HandoffRateLimited,
             "invalid_account" => ApiStatus::InvalidAccount,
+            "invalid_activation_code" => ApiStatus::InvalidActivationCode,
+            "invalid_activation_link" => ApiStatus::InvalidActivationLink,
             "invalid_address" => ApiStatus::InvalidAddress,
             "invalid_admin" => ApiStatus::InvalidAdmin,
             "invalid_agent_ring_timeout" => ApiStatus::InvalidAgentRingTimeout,
@@ -3158,6 +3239,9 @@ impl ApiStatus {
             "invalid_security_code" => ApiStatus::InvalidSecurityCode,
             "invalid_serverpop" => ApiStatus::InvalidServerpop,
             "invalid_setup" => ApiStatus::InvalidSetup,
+            "invalid_signup_email" => ApiStatus::InvalidSignupEmail,
+            "invalid_signup_password" => ApiStatus::InvalidSignupPassword,
+            "invalid_signup_phone" => ApiStatus::InvalidSignupPhone,
             "invalid_silence_threshold" => ApiStatus::InvalidSilenceThreshold,
             "invalid_sipuri" => ApiStatus::InvalidSIPURI,
             "invalid_sip_traffic" => ApiStatus::InvalidSIPTraffic,
@@ -3196,6 +3280,8 @@ impl ApiStatus {
             "invalid_type" => ApiStatus::InvalidType,
             "invalid_urgent" => ApiStatus::InvalidUrgent,
             "invalid_username" => ApiStatus::InvalidUsername,
+            "invalid_verification_code" => ApiStatus::InvalidVerificationCode,
+            "invalid_verification_session" => ApiStatus::InvalidVerificationSession,
             "invalid_voicemailsetup" => ApiStatus::InvalidVoicemailsetup,
             "invalid_voice_announcement" => ApiStatus::InvalidVoiceAnnouncement,
             "invalid_weekdayend" => ApiStatus::InvalidWeekdayend,
@@ -3388,6 +3474,9 @@ impl ApiStatus {
             "no_sms" => ApiStatus::NoSMS,
             "no_timecondition" => ApiStatus::NoTimecondition,
             "order_failed" => ApiStatus::OrderFailed,
+            "phone_already_in_use" => ApiStatus::PhoneAlreadyInUse,
+            "phone_is_did" => ApiStatus::PhoneIsDID,
+            "phone_is_fax_number" => ApiStatus::PhoneIsFAXNumber,
             "problem_sending_mail" => ApiStatus::ProblemSendingMail,
             "provider_outofservice" => ApiStatus::ProviderOutofservice,
             "recording_in_use_caller_id_filtering" => ApiStatus::RecordingInUseCallerIDFiltering,
@@ -3402,9 +3491,12 @@ impl ApiStatus {
             }
             "same_did_billingtype" => ApiStatus::SameDIDBillingtype,
             "sent_fail" => ApiStatus::SentFail,
+            "signup_rate_limited" => ApiStatus::SignupRateLimited,
+            "signup_step_not_ready" => ApiStatus::SignupStepNotReady,
             "sipuri_in_phonebook" => ApiStatus::SIPURIInPhonebook,
             "sms_apply_regulations" => ApiStatus::SMSApplyRegulations,
             "sms_failed" => ApiStatus::SMSFailed,
+            "sms_not_available" => ApiStatus::SMSNotAvailable,
             "sms_toolong" => ApiStatus::SMSToolong,
             "sms_wait_message" => ApiStatus::SMSWaitMessage,
             "tls_error" => ApiStatus::TlsError,
@@ -3422,6 +3514,10 @@ impl ApiStatus {
             "used_password" => ApiStatus::UsedPassword,
             "used_speed_dial" => ApiStatus::UsedSpeedDial,
             "used_username" => ApiStatus::UsedUsername,
+            "verification_email_failed" => ApiStatus::VerificationEmailFailed,
+            "verification_not_enabled" => ApiStatus::VerificationNotEnabled,
+            "verification_rate_limited" => ApiStatus::VerificationRateLimited,
+            "verification_send_failed" => ApiStatus::VerificationSendFailed,
             "weak_password" => ApiStatus::WeakPassword,
             "did_e911_already_canceled" => ApiStatus::DIDE911AlreadyCanceled,
             "e911_disable" => ApiStatus::E911Disable,
@@ -3449,9 +3545,13 @@ impl ApiStatus {
             ApiStatus::AccountNotSupported => {
                 Some("This account cannot sign in to the customer portal. Please contact support.")
             }
+            ApiStatus::AccountPending => Some(
+                "Your account is still pending. You can browse, but changes stay locked until activation is finished.",
+            ),
             ApiStatus::AccountWithDIDs => Some("The Account has DIDs assigned to it."),
             ApiStatus::APILimitExceeded => Some("API requests limit per minute has been reached"),
             ApiStatus::APINotEnabled => Some("API has not been enabled or has been disabled"),
+            ApiStatus::BlockedAccount => Some("Account blocked"),
             ApiStatus::CancelFailed => Some("The cancellation wasn't completed."),
             ApiStatus::CANHaveOnlyOneProfileWithoutPIN => {
                 Some("The conference can just have one profile member without pin")
@@ -3469,17 +3569,26 @@ impl ApiStatus {
             ApiStatus::E911Pending => {
                 Some("DID e911 service has been requested and is in validation process.")
             }
+            ApiStatus::EmailAlreadyInUse => Some("This email address is already in use"),
+            ApiStatus::EmailAlreadyVerified => Some("Email already verified"),
+            ApiStatus::EmailNotVerified => {
+                Some("Verify your email before validating a phone number")
+            }
             ApiStatus::ErrorDeletingMsg => Some("Error when deleting message"),
             ApiStatus::ErrorMovingMsg => Some("Error when move the voicemail message to folder"),
             ApiStatus::ExceedsFileSize => Some("The file exceeds the limite size allowed."),
             ApiStatus::ExistingDID => {
                 Some("You can't set a callback to an existing VoIP.ms DID number")
             }
+            ApiStatus::ExpiredActivationCode => Some("The activation code is not valid"),
+            ApiStatus::ExpiredActivationLink => Some("The verification link is not valid"),
             ApiStatus::ForwardsExceeded => Some("Your account is limited to 4 forward entries"),
             ApiStatus::HandoffRateLimited => {
                 Some("There is a limit of 5 redirects per hour. Please try again later.")
             }
             ApiStatus::InvalidAccount => Some("This is not a valid account"),
+            ApiStatus::InvalidActivationCode => Some("The activation code is not valid"),
+            ApiStatus::InvalidActivationLink => Some("The verification link is not valid"),
             ApiStatus::InvalidAddress => Some("Address is missing or the format is invalid."),
             ApiStatus::InvalidAdmin => Some("This is not a valid admin"),
             ApiStatus::InvalidAgentRingTimeout => {
@@ -3543,9 +3652,7 @@ impl ApiStatus {
             ApiStatus::InvalidCodec => Some("This is not a valid Codec"),
             ApiStatus::InvalidConference => Some("This is not a valid Conference ID"),
             ApiStatus::InvalidContact => Some("This is not a valid Contact Number"),
-            ApiStatus::InvalidCountry => Some(
-                "Country is missing or the format is invalid, must be in format ISO 3166-1 alpha-2, example: US, CA, etc. (You can use the values returned by the method getCountries)",
-            ),
+            ApiStatus::InvalidCountry => Some("The country is not valid"),
             ApiStatus::InvalidCountryid => Some("This is not a valid Country ID"),
             ApiStatus::InvalidCredentials => Some("Username or Password is incorrect"),
             ApiStatus::InvalidDate => Some("This is not a valid date Format is: yyyy-mm-dd"),
@@ -3824,6 +3931,9 @@ impl ApiStatus {
             }
             ApiStatus::InvalidServerpop => Some("This is not a valid Server POP"),
             ApiStatus::InvalidSetup => Some("This is not a valid Setup Fee"),
+            ApiStatus::InvalidSignupEmail => Some("The email format is invalid"),
+            ApiStatus::InvalidSignupPassword => Some("The password does not meet the requirements"),
+            ApiStatus::InvalidSignupPhone => Some("The phone number is invalid"),
             ApiStatus::InvalidSilenceThreshold => {
                 Some("This is not a valid \"silence threshold\" value")
             }
@@ -3878,6 +3988,10 @@ impl ApiStatus {
             ApiStatus::InvalidType => Some("This is not a valid Type"),
             ApiStatus::InvalidUrgent => Some("This is not valid urgent value"),
             ApiStatus::InvalidUsername => Some("This is not a valid Username"),
+            ApiStatus::InvalidVerificationCode => Some("Wrong validation code. Please try again"),
+            ApiStatus::InvalidVerificationSession => {
+                Some("The verification session is not valid. Request a new code")
+            }
             ApiStatus::InvalidVoicemailsetup => Some("This is not a valid voicemail"),
             ApiStatus::InvalidVoiceAnnouncement => Some("This is not a valid Voice announce"),
             ApiStatus::InvalidWeekdayend => Some("This is not a valid Week End"),
@@ -4102,6 +4216,9 @@ impl ApiStatus {
             ApiStatus::NoSMS => Some("There are no SMS messages"),
             ApiStatus::NoTimecondition => Some("There are no Time Conditions"),
             ApiStatus::OrderFailed => Some("The order wasn't completed."),
+            ApiStatus::PhoneAlreadyInUse => Some("The number you provided is already in use"),
+            ApiStatus::PhoneIsDID => Some("This number is already one of your DIDs"),
+            ApiStatus::PhoneIsFAXNumber => Some("This number is one of your fax numbers"),
             ApiStatus::ProblemSendingMail => Some("There was a problem sending an email."),
             ApiStatus::ProviderOutofservice => Some("One of our providers is out of service"),
             ApiStatus::RecordingInUseCallerIDFiltering => {
@@ -4126,6 +4243,12 @@ impl ApiStatus {
                 Some("The Billing Type provided and DID billing type are the same")
             }
             ApiStatus::SentFail => Some("The Fax Message it wasn't send."),
+            ApiStatus::SignupRateLimited => {
+                Some("Too many signup attempts. Please try again later.")
+            }
+            ApiStatus::SignupStepNotReady => {
+                Some("Phone verification is only available after the email is confirmed")
+            }
             ApiStatus::SIPURIInPhonebook => {
                 Some("This SIPURI can't be deleted, it is mapped in the phonebook")
             }
@@ -4133,6 +4256,9 @@ impl ApiStatus {
                 "The number was not updated due to SMS regulations, please contact customer service for more information",
             ),
             ApiStatus::SMSFailed => Some("The SMS message was not sent"),
+            ApiStatus::SMSNotAvailable => {
+                Some("SMS verification is only available for the United States and Canada")
+            }
             ApiStatus::SMSToolong => Some("The SMS message exceeds 160 characters"),
             ApiStatus::SMSWaitMessage => Some(
                 "SMS was not (Enabled/Disabled) for this DID, please wait a minute before you try again.",
@@ -4162,6 +4288,14 @@ impl ApiStatus {
             }
             ApiStatus::UsedSpeedDial => Some("You have an entry with this Speed Dial"),
             ApiStatus::UsedUsername => Some("You already have a subaccount using this Username."),
+            ApiStatus::VerificationEmailFailed => Some("Could not send the verification email"),
+            ApiStatus::VerificationNotEnabled => {
+                Some("Phone verification is not enabled for this account")
+            }
+            ApiStatus::VerificationRateLimited => {
+                Some("Too many verification requests. Please try again later.")
+            }
+            ApiStatus::VerificationSendFailed => Some("Could not send the phone verification"),
             ApiStatus::WeakPassword => Some("This Password is too weak or too common"),
             ApiStatus::DIDE911AlreadyCanceled => Some("DID e911 service is already canceled"),
             ApiStatus::E911Disable => Some("DID e911 service is not enabled"),

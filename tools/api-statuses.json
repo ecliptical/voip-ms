@@ -6,6 +6,10 @@
       "description": "This account cannot sign in to the customer portal. Please contact support."
     },
     {
+      "code": "account_pending",
+      "description": "Your account is still pending. You can browse, but changes stay locked until activation is finished."
+    },
+    {
       "code": "account_with_dids",
       "description": "The Account has DIDs assigned to it."
     },
@@ -16,6 +20,10 @@
     {
       "code": "api_not_enabled",
       "description": "API has not been enabled or has been disabled"
+    },
+    {
+      "code": "blocked_account",
+      "description": "Account blocked"
     },
     {
       "code": "cancel_failed",
@@ -54,6 +62,18 @@
       "description": "DID e911 service has been requested and is in validation process."
     },
     {
+      "code": "email_already_in_use",
+      "description": "This email address is already in use"
+    },
+    {
+      "code": "email_already_verified",
+      "description": "Email already verified"
+    },
+    {
+      "code": "email_not_verified",
+      "description": "Verify your email before validating a phone number"
+    },
+    {
       "code": "error_deleting_msg",
       "description": "Error when deleting message"
     },
@@ -70,6 +90,14 @@
       "description": "You can't set a callback to an existing VoIP.ms DID number"
     },
     {
+      "code": "expired_activation_code",
+      "description": "The activation code is not valid"
+    },
+    {
+      "code": "expired_activation_link",
+      "description": "The verification link is not valid"
+    },
+    {
       "code": "forwards_exceeded",
       "description": "Your account is limited to 4 forward entries"
     },
@@ -80,6 +108,14 @@
     {
       "code": "invalid_account",
       "description": "This is not a valid account"
+    },
+    {
+      "code": "invalid_activation_code",
+      "description": "The activation code is not valid"
+    },
+    {
+      "code": "invalid_activation_link",
+      "description": "The verification link is not valid"
     },
     {
       "code": "invalid_address",
@@ -239,7 +275,7 @@
     },
     {
       "code": "invalid_country",
-      "description": "Country is missing or the format is invalid, must be in format ISO 3166-1 alpha-2, example: US, CA, etc. (You can use the values returned by the method getCountries)"
+      "description": "The country is not valid"
     },
     {
       "code": "invalid_countryid",
@@ -874,6 +910,18 @@
       "description": "This is not a valid Setup Fee"
     },
     {
+      "code": "invalid_signup_email",
+      "description": "The email format is invalid"
+    },
+    {
+      "code": "invalid_signup_password",
+      "description": "The password does not meet the requirements"
+    },
+    {
+      "code": "invalid_signup_phone",
+      "description": "The phone number is invalid"
+    },
+    {
       "code": "invalid_silence_threshold",
       "description": "This is not a valid \"silence threshold\" value"
     },
@@ -1024,6 +1072,14 @@
     {
       "code": "invalid_username",
       "description": "This is not a valid Username"
+    },
+    {
+      "code": "invalid_verification_code",
+      "description": "Wrong validation code. Please try again"
+    },
+    {
+      "code": "invalid_verification_session",
+      "description": "The verification session is not valid. Request a new code"
     },
     {
       "code": "invalid_voicemailsetup",
@@ -1786,6 +1842,18 @@
       "description": "The order wasn't completed."
     },
     {
+      "code": "phone_already_in_use",
+      "description": "The number you provided is already in use"
+    },
+    {
+      "code": "phone_is_did",
+      "description": "This number is already one of your DIDs"
+    },
+    {
+      "code": "phone_is_fax_number",
+      "description": "This number is one of your fax numbers"
+    },
+    {
       "code": "problem_sending_mail",
       "description": "There was a problem sending an email."
     },
@@ -1834,6 +1902,14 @@
       "description": "The Fax Message it wasn't send."
     },
     {
+      "code": "signup_rate_limited",
+      "description": "Too many signup attempts. Please try again later."
+    },
+    {
+      "code": "signup_step_not_ready",
+      "description": "Phone verification is only available after the email is confirmed"
+    },
+    {
       "code": "sipuri_in_phonebook",
       "description": "This SIPURI can't be deleted, it is mapped in the phonebook"
     },
@@ -1844,6 +1920,10 @@
     {
       "code": "sms_failed",
       "description": "The SMS message was not sent"
+    },
+    {
+      "code": "sms_not_available",
+      "description": "SMS verification is only available for the United States and Canada"
     },
     {
       "code": "sms_toolong",
@@ -1914,9 +1994,25 @@
       "description": "You already have a subaccount using this Username."
     },
     {
+      "code": "verification_email_failed",
+      "description": "Could not send the verification email"
+    },
+    {
+      "code": "verification_not_enabled",
+      "description": "Phone verification is not enabled for this account"
+    },
+    {
+      "code": "verification_rate_limited",
+      "description": "Too many verification requests. Please try again later."
+    },
+    {
+      "code": "verification_send_failed",
+      "description": "Could not send the phone verification"
+    },
+    {
       "code": "weak_password",
       "description": "This Password is too weak or too common"
     }
   ],
-  "digest": "ecdfde0b1402fe34"
+  "digest": "a4dbae079d0544bb"
 }
