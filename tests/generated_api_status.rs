@@ -7,7 +7,9 @@
 
 use voip_ms::ApiStatus;
 
-/// Every documented wire code, transcribed from the API error-code table.
+/// Every wire code the crate has a variant for except `success` and
+/// `success_test`: the API error-code table, transcribed, plus the codes the
+/// live API returns but that table omits.
 const KNOWN_CODES: &[&str] = &[
     "Invalid_threshold",
     "Unable_to_purchase",
@@ -95,6 +97,7 @@ const KNOWN_CODES: &[&str] = &[
     "invalid_destination",
     "invalid_destination_folder",
     "invalid_devicetype",
+    "invalid_dialmode",
     "invalid_dialtime",
     "invalid_did",
     "invalid_digit_timeout",
@@ -133,6 +136,7 @@ const KNOWN_CODES: &[&str] = &[
     "invalid_fullname",
     "invalid_id",
     "invalid_if_announce_position_enabled_report_e",
+    "invalid_inbound_dialing_mode",
     "invalid_internaldialtime",
     "invalid_internalvoicemail",
     "invalid_internationalroute",
@@ -462,6 +466,7 @@ const KNOWN_CODES: &[&str] = &[
     "no_package",
     "no_phonebook",
     "no_phonebook_group",
+    "no_ports",
     "no_provision",
     "no_provision_update",
     "no_queue",
@@ -541,7 +546,7 @@ fn unknown_code_is_preserved_and_flagged() {
 
 #[test]
 fn known_codes_have_descriptions() {
-    // Every documented code carries a human-readable description.
+    // Every known code carries a human-readable description.
     for &code in KNOWN_CODES {
         let status = ApiStatus::from_wire(code);
         assert!(status.description().is_some(), "no description for {code}");
